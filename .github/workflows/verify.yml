@@ -1,0 +1,34 @@
+name: Verify DealBasket
+on: [push, pull_request]
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt
+      - run: |
+          cd backend
+          for f in tests/test_*.py; do python -m unittest discover -s tests -p "$(basename "$f")" -q || exit 1; done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check web/public/market.js
+          node web/verify-location-ui.cjs web/public/market.js
+          node web/verify-platform-ui.cjs web/public/market.js
+  postgres-migration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p migration-input migration-work
+          chmod 777 migration-work
+          printf 'DB_PASSWORD=%s\nREDIS_PASSWORD=%s\nDEALBASKET_SECRET=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" "$(openssl rand -hex 64)" > .env
+          docker compose up -d --wait db redis
+          docker compose build api
+          docker compose run --rm --no-deps api python tests/postgres_smoke.py
+      - if: always()
+        run: docker compose down -v

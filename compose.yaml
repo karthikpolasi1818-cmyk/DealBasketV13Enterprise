@@ -1,0 +1,63 @@
+name: dealbasket-v13
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: dealbasket
+      POSTGRES_USER: dealbasket
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dealbasket -d dealbasket"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server","--appendonly","yes","--requirepass","${REDIS_PASSWORD:?Set REDIS_PASSWORD}"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL","REDISCLI_AUTH=${REDIS_PASSWORD} redis-cli ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  api:
+    build: .
+    environment:
+      DEALBASKET_ENV: ${DEALBASKET_ENV:-pilot}
+      DEALBASKET_STORE_MODE: real
+      DEALBASKET_LAUNCH: "1"
+      DEALBASKET_LIVE_ONLY: "1"
+      DEALBASKET_DATABASE_URL: postgresql://dealbasket:${DB_PASSWORD}@db:5432/dealbasket
+      DEALBASKET_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      DEALBASKET_SECRET: ${DEALBASKET_SECRET:?Set signing secret}
+      DEALBASKET_MAPS_KEY: ${DEALBASKET_MAPS_KEY:-}
+      DEALBASKET_ORIGINS: ${DEALBASKET_ORIGINS:-http://localhost:3011,http://127.0.0.1:8011}
+      DEALBASKET_ONDC_MODE: ${DEALBASKET_ONDC_MODE:-disabled}
+      DEALBASKET_ONDC_BRIDGE_URL: ${DEALBASKET_ONDC_BRIDGE_URL:-}
+      DEALBASKET_ONDC_BRIDGE_KEY: ${DEALBASKET_ONDC_BRIDGE_KEY:-}
+      DEALBASKET_ONDC_APPROVAL_REF: ${DEALBASKET_ONDC_APPROVAL_REF:-}
+      DEALBASKET_RAZORPAY_TEST_KEY: ${DEALBASKET_RAZORPAY_TEST_KEY:-}
+      DEALBASKET_RAZORPAY_TEST_SECRET: ${DEALBASKET_RAZORPAY_TEST_SECRET:-}
+      DEALBASKET_RAZORPAY_TEST_WEBHOOK_SECRET: ${DEALBASKET_RAZORPAY_TEST_WEBHOOK_SECRET:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3011:8011"
+      - "127.0.0.1:8011:8011"
+    volumes:
+      - ./migration-input:/migration:ro
+      - ./migration-work:/migration-work
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  pgdata:
+  redisdata:

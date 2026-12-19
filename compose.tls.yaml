@@ -1,0 +1,25 @@
+# Review deployment checklist before using this override. API still loopback-bound.
+services:
+  api:
+    environment:
+      DEALBASKET_ENV: production
+      DEALBASKET_RELEASE_APPROVED: ${DEALBASKET_RELEASE_APPROVED:-0}
+      DEALBASKET_ORIGINS: https://${DEALBASKET_DOMAIN:?Set public domain}
+  proxy:
+    image: caddy:2.9-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DEALBASKET_DOMAIN: ${DEALBASKET_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  caddydata:
+  caddyconfig:

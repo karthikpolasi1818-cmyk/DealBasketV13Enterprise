@@ -1,0 +1,2 @@
+sku,name,brand,pack,category,mrp_paise,price_paise,stock,image_url,offer_start,offer_end,description
+EXAMPLE-SKU-01,Example milk,Example brand,1 L,Dairy,6500,6500,25,,,,Replace with retailer-authorized product data

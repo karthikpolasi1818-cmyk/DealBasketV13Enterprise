@@ -1,0 +1,23 @@
+﻿# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# Local databases, migrations & backups
+migration-input/
+migration-work/
+backups/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+.migration-complete
+
+# Python / Node / OS artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.venv-*/
+node_modules/
+.DS_Store
+Thumbs.db
