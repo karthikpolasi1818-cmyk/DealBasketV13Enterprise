@@ -1,0 +1,139 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DealBasket Rider Partner Portal</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; }
+    .container { max-width: 640px; margin: 0 auto; }
+    h1 { font-size: 1.4rem; margin-bottom: 4px; color: #38bdf8; }
+    .sub { color: #94a3b8; font-size: 0.9rem; margin-bottom: 16px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab { flex: 1; padding: 10px; border: 1px solid #334155; background: #1e293b; color: #e2e8f0; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    .tab.active { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    label { display: block; font-size: 0.82rem; color: #cbd5e1; margin-top: 10px; }
+    input, select { width: 100%; box-sizing: border-box; padding: 10px; margin-top: 4px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
+    button.primary { width: 100%; margin-top: 14px; padding: 12px; border: none; border-radius: 8px; background: #10b981; color: #052e16; font-weight: 700; cursor: pointer; }
+    button.secondary { padding: 8px 12px; border: none; border-radius: 6px; background: #38bdf8; color: #082f49; font-weight: 700; cursor: pointer; }
+    .msg { margin-top: 12px; padding: 10px; border-radius: 8px; background: #0f172a; font-size: 0.88rem; white-space: pre-wrap; }
+    .row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #334155; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; background: #334155; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>DealBasket Delivery Partner</h1>
+    <div class="sub">V14 Registration, Verification & Earnings Portal</div>
+    <div class="tabs">
+      <button class="tab active" onclick="showTab('reg', this)">Register</button>
+      <button class="tab" onclick="showTab('dash', this)">Rider App</button>
+      <button class="tab" onclick="showTab('admin', this)">Admin Review</button>
+    </div>
+
+    <div id="tab-reg" class="card">
+      <h3 style="margin-top:0">Become a Delivery Partner</h3>
+      <label>Full Name</label><input id="r_name" placeholder="e.g. Ravi Kumar" />
+      <label>Mobile Number</label><input id="r_phone" placeholder="+91..." />
+      <label>Email</label><input id="r_email" type="email" placeholder="ravi@example.com" />
+      <label>Vehicle Type</label>
+      <select id="r_vehicle">
+        <option value="bike">Bike</option>
+        <option value="scooter">Scooter</option>
+        <option value="ev">EV Two-Wheeler</option>
+        <option value="bicycle">Bicycle</option>
+      </select>
+      <label>Vehicle Registration Number</label><input id="r_vnum" placeholder="TS09AB1234" />
+      <label>Driving Licence Ref</label><input id="r_lic" placeholder="DL number / reference" />
+      <label>KYC Verification Ref (no full ID digits)</label><input id="r_kyc" placeholder="DigiLocker / PAN ref" />
+      <label>Bank Account Ref (for payouts)</label><input id="r_bank" placeholder="Account last 4 / ref" />
+      <label>IFSC Code</label><input id="r_ifsc" placeholder="SBIN0001234" />
+      <label>Preferred Delivery Area</label><input id="r_zone" value="Jammikunta" />
+      <button class="primary" onclick="registerRider()">Submit Application</button>
+      <div id="reg-msg" class="msg" style="display:none"></div>
+    </div>
+
+    <div id="tab-dash" class="card" style="display:none">
+      <h3 style="margin-top:0">Rider Shift & Earnings</h3>
+      <label>Your Rider ID</label><input id="d_id" placeholder="RDR-XXXXXXXXXX" />
+      <div style="display:flex; gap:8px; margin-top:12px;">
+        <button class="primary" style="margin-top:0" onclick="setStatus(true)">Go Online + Ping GPS</button>
+        <button class="tab" onclick="setStatus(false)">Go Offline</button>
+      </div>
+      <button class="secondary" style="width:100%; margin-top:10px" onclick="loadEarnings()">Refresh Earnings</button>
+      <div id="dash-msg" class="msg" style="display:none"></div>
+    </div>
+
+    <div id="tab-admin" class="card" style="display:none">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3 style="margin:0">Rider Applications</h3>
+        <button class="secondary" onclick="loadApps()">Refresh</button>
+      </div>
+      <div id="apps-list" style="margin-top:12px;">Click Refresh to load applications.</div>
+    </div>
+  </div>
+
+  <script>
+    function showTab(name, btn) {
+      ['reg','dash','admin'].forEach(t => document.getElementById('tab-'+t).style.display = t===name ? 'block' : 'none');
+      document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      if (name === 'admin') loadApps();
+    }
+    async function registerRider() {
+      const box = document.getElementById('reg-msg');
+      box.style.display = 'block';
+      const payload = {
+        full_name: r_name.value, phone: r_phone.value, email: r_email.value,
+        vehicle_type: r_vehicle.value, vehicle_number: r_vnum.value,
+        license_ref: r_lic.value, kyc_ref: r_kyc.value,
+        bank_account_ref: r_bank.value, bank_ifsc: r_ifsc.value, preferred_zone: r_zone.value
+      };
+      const res = await fetch('/api/rider/register', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+      const data = await res.json();
+      box.textContent = JSON.stringify(data, null, 2);
+      if (data.rider_id) d_id.value = data.rider_id;
+    }
+    async function setStatus(online) {
+      const box = document.getElementById('dash-msg');
+      box.style.display = 'block';
+      const send = async (lat, lng) => {
+        const res = await fetch('/api/rider/status', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ rider_id: d_id.value.trim(), is_online: online, lat, lng })
+        });
+        box.textContent = JSON.stringify(await res.json(), null, 2);
+      };
+      if (online && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(p => send(p.coords.latitude, p.coords.longitude), () => send(null, null));
+      } else { send(null, null); }
+    }
+    async function loadEarnings() {
+      const box = document.getElementById('dash-msg');
+      box.style.display = 'block';
+      const res = await fetch('/api/rider/earnings/' + encodeURIComponent(d_id.value.trim()));
+      box.textContent = JSON.stringify(await res.json(), null, 2);
+    }
+    async function loadApps() {
+      const res = await fetch('/api/rider/admin/applications');
+      const data = await res.json();
+      const el = document.getElementById('apps-list');
+      if (!data.applications || !data.applications.length) { el.textContent = 'No applications yet.'; return; }
+      el.innerHTML = data.applications.map(a => `
+        <div class="row">
+          <div>
+            <strong>${a.full_name}</strong> <span class="badge">${a.status}</span><br/>
+            <small>${a.id} • ${a.vehicle_type} (${a.vehicle_number}) • ${a.preferred_zone}</small>
+          </div>
+          ${a.status === 'pending' ? `<button class="secondary" onclick="approve('${a.id}')">Approve</button>` : ''}
+        </div>
+      `).join('');
+    }
+    async function approve(id) {
+      await fetch('/api/rider/admin/applications/' + id + '/approve', { method:'POST' });
+      loadApps();
+    }
+  </script>
+</body>
+</html>
