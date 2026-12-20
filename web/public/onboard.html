@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DealBasket Seller Hub — Onboarding & Dark Store SKU Mapping</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; padding: 20px; }
+    h1 { margin: 0 0 4px; font-size: 22px; color: #38bdf8; }
+    .sub { color: #94a3b8; font-size: 13px; margin-bottom: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; }
+    h2 { margin: 0 0 12px; font-size: 16px; color: #e2e8f0; }
+    input, select { width: 100%; padding: 8px 10px; margin-bottom: 8px; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 13px; }
+    label { font-size: 12px; color: #94a3b8; display: block; margin-bottom: 3px; }
+    button { width: 100%; padding: 10px; border: none; border-radius: 6px; background: #10b981; color: #fff; font-weight: 600; cursor: pointer; margin-top: 6px; }
+    .out { margin-top: 10px; font-size: 12px; color: #6ee7b7; word-break: break-word; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
+    th, td { padding: 7px 8px; border-bottom: 1px solid #334155; text-align: left; }
+    th { color: #94a3b8; }
+    .alert { color: #fca5a5; font-weight: 600; }
+  </style>
+<!-- DB-MOBILE-START -->
+<link rel="stylesheet" href="/db-mobile.css">
+<script defer src="/db-mobile.js" data-portal="aux"></script>
+<!-- DB-MOBILE-END -->
+</head>
+<body>
+  <h1>DealBasket Seller Hub — Store &amp; Product Onboarding</h1>
+  <div class="sub">Matches Blinkit Seller Hub / Zepto for Brands / Instamart Partner Portal: KYC + APOB + Trademark → Dark Store SKU Map → Low-Stock Replenishment</div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>1. Register Brand / Seller (KYC + APOB)</h2>
+      <label>Brand / Store Name</label><input id="s_brand" placeholder="e.g. FreshMart Naturals" />
+      <label>Owner Name &amp; Phone</label>
+      <input id="s_owner" placeholder="Owner Name" />
+      <input id="s_phone" placeholder="+919876543210" />
+      <label>Model</label>
+      <select id="s_model"><option value="commission">Commission Model (Blinkit-style)</option><option value="po_transfer">PO / Transfer Price (Zepto/Instamart-style)</option></select>
+      <input id="s_gst" placeholder="GSTIN (e.g. 36ABCDE1234F1Z5)" />
+      <input id="s_pan" placeholder="PAN Number" />
+      <input id="s_fssai" placeholder="FSSAI License (Food/Grocery)" />
+      <input id="s_tm" placeholder="Trademark / Brand Auth No." />
+      <input id="s_store" value="DS-HYD-01" placeholder="Target Dark Store Code" />
+      <label><input type="checkbox" id="s_apob" style="width:auto;" /> APOB (Additional Place of Business) added on GST</label>
+      <button onclick="registerSeller()">Submit KYC for Category Review</button>
+      <div id="s_out" class="out"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. Add &amp; Map SKU to Dark Store (NPI Entry)</h2>
+      <label>Seller ID (from Step 1)</label><input id="m_seller" placeholder="SLR-XXXXXXXX" />
+      <label>Dark Store Code</label><input id="m_store" value="DS-HYD-01" />
+      <input id="m_sku" placeholder="SKU Code (e.g. MILK-AMUL-500ML)" />
+      <input id="m_ean" placeholder="EAN-13 Barcode (8901262010016)" />
+      <input id="m_name" placeholder="Product Name + Pack Size" />
+      <input id="m_hsn" placeholder="HSN Code (e.g. 0401)" />
+      <input id="m_gst" type="number" value="0" placeholder="GST %" />
+      <input id="m_mrp" type="number" placeholder="MRP (₹)" />
+      <input id="m_price" type="number" placeholder="Selling / Transfer Price (₹)" />
+      <input id="m_qty" type="number" value="15" placeholder="Initial Stock Qty" />
+      <input id="m_reorder" type="number" value="20" placeholder="Low-Stock Replenish Level" />
+      <button onclick="mapSku()">Approve &amp; Map SKU to Dark Store</button>
+      <div id="m_out" class="out"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <h2>3. Low-Stock Replenishment Alerts (Auto-PO Triggers)</h2>
+    <button style="width:auto;padding:6px 12px;background:#0ea5e9;" onclick="loadHub()">↻ Refresh Alerts &amp; Listings</button>
+    <table>
+      <thead><tr><th>Store</th><th>SKU / EAN</th><th>Product</th><th>Stock / Reorder</th><th>Status</th></tr></thead>
+      <tbody id="alerts"></tbody>
+    </table>
+  </div>
+
+  <script>
+    const API = location.origin;
+    async function registerSeller() {
+      const body = {
+        brand_name: document.getElementById('s_brand').value,
+        owner_name: document.getElementById('s_owner').value,
+        phone: document.getElementById('s_phone').value,
+        model_type: document.getElementById('s_model').value,
+        gst_no: document.getElementById('s_gst').value,
+        pan_no: document.getElementById('s_pan').value,
+        fssai_no: document.getElementById('s_fssai').value,
+        trademark_no: document.getElementById('s_tm').value,
+        dark_store_codes: document.getElementById('s_store').value,
+        apob_registered: document.getElementById('s_apob').checked
+      };
+      const res = await fetch(`${API}/api/store/merchants/register-full`, {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+      }).then(r => r.json());
+      document.getElementById('s_out').innerText = `Created ${res.seller_id} (${res.status})`;
+      document.getElementById('m_seller').value = res.seller_id;
+    }
+    async function mapSku() {
+      const body = {
+        seller_id: document.getElementById('m_seller').value,
+        dark_store_code: document.getElementById('m_store').value,
+        sku: document.getElementById('m_sku').value,
+        ean_barcode: document.getElementById('m_ean').value,
+        product_name: document.getElementById('m_name').value,
+        hsn_code: document.getElementById('m_hsn').value,
+        gst_rate: Number(document.getElementById('m_gst').value || 0),
+        mrp: Number(document.getElementById('m_mrp').value || 0),
+        transfer_or_selling_price: Number(document.getElementById('m_price').value || 0),
+        stock_qty: Number(document.getElementById('m_qty').value || 0),
+        reorder_level: Number(document.getElementById('m_reorder').value || 20)
+      };
+      const res = await fetch(`${API}/api/store/merchants/map-sku`, {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+      }).then(r => r.json());
+      document.getElementById('m_out').innerText = `Mapped ${res.sku} -> ${res.dark_store_code} (${res.qa_status})`;
+      loadHub();
+    }
+    async function loadHub() {
+      const data = await fetch(`${API}/api/store/admin/replenishment-alerts`).then(r => r.json()).catch(() => ({low_stock_alerts:[]}));
+      document.getElementById('alerts').innerHTML = (data.low_stock_alerts || []).map(a =>
+        `<tr><td>${a.dark_store_code}</td><td>${a.sku} (${a.ean_barcode})</td><td>${a.product_name}</td>
+         <td class="alert">${a.stock_qty} / ${a.reorder_level}</td><td>LOW STOCK — ISSUE PO</td></tr>`
+      ).join('') || '<tr><td colspan="5">No low-stock alerts right now.</td></tr>';
+    }
+    loadHub();
+  </script>
+</body>
+</html>

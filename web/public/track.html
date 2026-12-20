@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DealBasket — Live Order & Rider Tracking</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; padding: 16px; }
+    .wrap { max-width: 760px; margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: 20px; color: #38bdf8; }
+    .bar { display: flex; gap: 8px; margin: 12px 0; }
+    input { flex: 1; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #fff; font-size: 14px; }
+    button { padding: 10px 16px; border-radius: 8px; border: none; background: #10b981; color: #fff; font-weight: 600; cursor: pointer; }
+    #map { height: 340px; width: 100%; border-radius: 12px; border: 1px solid #334155; margin: 12px 0; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px; margin-top: 12px; }
+    .step { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #334155; font-size: 13px; }
+    .step:last-child { border-bottom: none; }
+    .badge { background: #065f46; color: #6ee7b7; padding: 2px 8px; border-radius: 99px; font-size: 11px; text-transform: uppercase; }
+    .muted { color: #94a3b8; font-size: 12px; }
+  </style>
+<!-- DB-MOBILE-START -->
+<link rel="stylesheet" href="/db-mobile.css">
+<script defer src="/db-mobile.js" data-portal="aux"></script>
+<!-- DB-MOBILE-END -->
+</head>
+<body>
+  <div class="wrap">
+    <h1>Live Order &amp; Rider Tracking</h1>
+    <div class="muted">Auto-refreshes rider GPS every 3 seconds after order acceptance.</div>
+    <div class="bar">
+      <input id="oid" placeholder="Enter Order ID (e.g. DB-AD8611D0)" />
+      <button onclick="startTracking()">Track Order</button>
+    </div>
+    <div id="status" class="card">Enter an Order ID above to start live tracking.</div>
+    <div id="map"></div>
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:15px;">Order &amp; Delivery Timeline</h3>
+      <div id="timeline" class="muted">Waiting for order data...</div>
+    </div>
+  </div>
+  <script>
+    const API = location.origin;
+    const map = L.map('map').setView([17.5372, 78.4867], 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+    let marker = null, timer = null;
+
+    const params = new URLSearchParams(location.search);
+    if (params.get('order_id')) {
+      document.getElementById('oid').value = params.get('order_id');
+      setTimeout(startTracking, 300);
+    }
+
+    function startTracking() {
+      const id = document.getElementById('oid').value.trim();
+      if (!id) return;
+      if (timer) clearInterval(timer);
+      poll(id);
+      timer = setInterval(() => poll(id), 3000);
+    }
+
+    async function poll(id) {
+      try {
+        const res = await fetch(`${API}/api/store/orders/${id}/live-tracking`);
+        const data = await res.json();
+        const gps = data.rider_live_location;
+        if (gps) {
+          document.getElementById('status').innerHTML =
+            `<strong>Order ${id}</strong> — Rider <code>${gps.rider_id}</code> live at ` +
+            `<strong>${Number(gps.lat).toFixed(5)}, ${Number(gps.lng).toFixed(5)}</strong> ` +
+            `<span class="muted">(updated ${gps.updated_at})</span>`;
+          if (!marker) {
+            marker = L.marker([gps.lat, gps.lng]).addTo(map).bindPopup(`Rider ${gps.rider_id}`).openPopup();
+          } else {
+            marker.setLatLng([gps.lat, gps.lng]);
+          }
+          map.setView([gps.lat, gps.lng], 15);
+        } else {
+          document.getElementById('status').innerHTML =
+            `<strong>Order ${id}</strong> — Waiting for rider to accept &amp; start GPS.`;
+        }
+        const rows = (data.timeline || []).map(e =>
+          `<div class="step"><span><span class="badge">${e.stage}</span> ${e.note || ''} ${e.rider_id ? '(Rider: '+e.rider_id+')' : ''}</span><span class="muted">${e.created_at}</span></div>`
+        ).join('');
+        document.getElementById('timeline').innerHTML = rows || 'No delivery events yet.';
+      } catch (err) {
+        document.getElementById('status').innerText = 'Could not fetch live tracking for ' + id;
+      }
+    }
+  </script>
+</body>
+</html>

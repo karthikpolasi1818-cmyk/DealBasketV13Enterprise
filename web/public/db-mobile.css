@@ -1,0 +1,31 @@
+/* DealBasket mobile enhancement: keeps existing pages and their workflows. */
+:root { --db-mobile-bg:#103d35; --db-mobile-fg:#fcf8ed; --db-mobile-focus:#087a65; }
+.db-mobile-actions { position:relative; z-index:2; display:flex; align-items:center; justify-content:flex-end; gap:10px; flex-wrap:wrap; padding:10px clamp(12px,3vw,24px); padding-top:calc(10px + env(safe-area-inset-top,0px)); background:var(--db-mobile-bg); color:var(--db-mobile-fg); font:500 13px/1.4 system-ui,sans-serif; }
+.db-mobile-actions button { display:inline-flex!important; min-height:40px; width:auto!important; max-width:100%; align-items:center; justify-content:center; padding:7px 14px!important; border-radius:50px!important; border:1px solid #f2e8ca!important; background:var(--db-mobile-fg)!important; color:var(--db-mobile-bg)!important; font-size:13px!important; line-height:1.3; cursor:pointer; margin:0!important; }
+.db-mobile-actions button[hidden] { display:none!important; }
+.db-mobile-help { display:block; padding:11px 16px; margin:0; background:#e6f2e9; color:#163b30; border-bottom:1px solid #c9dbd0; font:500 14px/1.5 system-ui,sans-serif; }
+.db-mobile-help[hidden] { display:none; }
+.db-mobile-actions button:focus-visible { outline:3px solid #e9b85f!important; outline-offset:3px; }
+.db-mobile-table-scroll { max-width:100%; min-width:0; overflow-x:auto; overscroll-behavior-x:contain; }
+.db-mobile-table-scroll:focus-visible { outline:2px solid var(--db-mobile-focus); }
+@media(max-width: 760px) {
+  html.db-mobile-page { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+  html.db-mobile-page body { min-width:0!important; max-width:100%; padding-bottom:max(env(safe-area-inset-bottom, 0px), 12px); }
+  html.db-mobile-page img, html.db-mobile-page video { max-width:100%; height:auto; }
+  html.db-mobile-page .wrap, html.db-mobile-page .container, html.db-mobile-page main, html.db-mobile-page .content { max-width:100%; min-width:0; }
+  html.db-mobile-page .card, html.db-mobile-page .panel, html.db-mobile-page .section { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+  html.db-mobile-page input:not([type="checkbox"]):not([type="radio"]), html.db-mobile-page select, html.db-mobile-page textarea { max-width:100%; min-width:0; font-size:16px!important; }
+  html.db-mobile-page button, html.db-mobile-page a.btn { min-height:44px; touch-action:manipulation; }
+  html.db-mobile-page .bar, html.db-mobile-page .row, html.db-mobile-page .toolbar { flex-wrap:wrap; min-width:0; }
+  html.db-mobile-page[data-db-portal="merchant"] .grid, html.db-mobile-page[data-db-portal="rider"] .grid { grid-template-columns:minmax(0,1fr)!important; }
+  html.db-mobile-page[data-db-portal="customer"] .product-grid, html.db-mobile-page[data-db-portal="customer"] .products-grid, html.db-mobile-page[data-db-portal="customer"] .storefront-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  html.db-mobile-page .db-mobile-table-scroll table { min-width:500px; }
+  html.db-mobile-page dialog { max-width:calc(100vw - 24px)!important; max-height:calc(100dvh - 24px); overflow:auto; }
+}
+@media(max-width:360px) {
+  .db-mobile-actions { justify-content:space-between; }
+  .db-mobile-actions button { padding:7px 10px!important; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .db-mobile-actions *, .db-mobile-help * { animation:none!important; transition:none!important; }
+}

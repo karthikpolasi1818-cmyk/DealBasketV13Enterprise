@@ -1,0 +1,26 @@
+{
+  "id": "/store.html",
+  "name": "DealBasket",
+  "short_name": "DealBasket",
+  "description": "Shop or manage verified DealBasket orders.",
+  "start_url": "/store.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#103d35",
+  "background_color": "#f7f8f4",
+  "icons": [
+    {
+      "src": "/db-mobile-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/db-mobile-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

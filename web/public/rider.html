@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -21,6 +21,13 @@
     .row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #334155; }
     .badge { padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; background: #334155; }
   </style>
+<!-- DB-MOBILE-START -->
+<link rel="manifest" href="/db-mobile-rider.webmanifest">
+<link rel="apple-touch-icon" href="/db-mobile-icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="/db-mobile.css">
+<script defer src="/db-mobile.js" data-portal="rider"></script>
+<!-- DB-MOBILE-END -->
 </head>
 <body>
   <div class="container">
@@ -49,7 +56,6 @@
       <label>KYC Verification Ref (no full ID digits)</label><input id="r_kyc" placeholder="DigiLocker / PAN ref" />
       <label>Bank Account Ref (for payouts)</label><input id="r_bank" placeholder="Account last 4 / ref" />
       <label>IFSC Code</label><input id="r_ifsc" placeholder="SBIN0001234" />
-      <label>Preferred Delivery Area</label><input id="r_zone" value="Jammikunta" />
       <button class="primary" onclick="registerRider()">Submit Application</button>
       <div id="reg-msg" class="msg" style="display:none"></div>
     </div>
@@ -88,7 +94,7 @@
         full_name: r_name.value, phone: r_phone.value, email: r_email.value,
         vehicle_type: r_vehicle.value, vehicle_number: r_vnum.value,
         license_ref: r_lic.value, kyc_ref: r_kyc.value,
-        bank_account_ref: r_bank.value, bank_ifsc: r_ifsc.value, preferred_zone: r_zone.value
+        bank_account_ref: r_bank.value, bank_ifsc: r_ifsc.value,
       };
       const res = await fetch('/api/rider/register', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
       const data = await res.json();

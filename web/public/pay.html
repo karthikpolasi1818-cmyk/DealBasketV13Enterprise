@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DealBasket — Scan &amp; Pay UPI QR</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 24px; max-width: 380px; width: 100%; text-align: center; }
+    h1 { margin: 0 0 6px; font-size: 20px; color: #38bdf8; }
+    .amt { font-size: 28px; font-weight: 700; color: #4ade80; margin: 8px 0; }
+    .qr-box { background: #fff; padding: 12px; border-radius: 10px; display: inline-block; margin: 12px 0; }
+    .qr-box img { width: 240px; height: 240px; display: block; }
+    .meta { font-size: 12px; color: #94a3b8; margin-bottom: 12px; word-break: break-all; }
+    input { width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: #fff; margin-bottom: 8px; text-align: center; }
+    button, a.btn { display: block; width: 100%; padding: 10px; border: none; border-radius: 6px; background: #10b981; color: #fff; font-weight: 600; cursor: pointer; text-decoration: none; margin-top: 6px; font-size: 14px; }
+    a.upi { background: #6366f1; }
+  </style>
+<!-- DB-MOBILE-START -->
+<link rel="stylesheet" href="/db-mobile.css">
+<script defer src="/db-mobile.js" data-portal="aux"></script>
+<!-- DB-MOBILE-END -->
+</head>
+<body>
+  <div class="card">
+    <h1>Scan &amp; Pay with UPI</h1>
+    <div class="meta">PhonePe • Google Pay • Paytm • BHIM</div>
+    <input id="oid" placeholder="Order ID (e.g. DB-AD8611D0)" />
+    <button onclick="loadQr()">Generate Dynamic UPI QR</button>
+    <div id="amt" class="amt"></div>
+    <div id="qrWrap" class="qr-box" style="display:none;"><img id="qrImg" alt="UPI QR Code" /></div>
+    <div id="meta" class="meta"></div>
+    <a id="upiBtn" class="btn upi" style="display:none;">Open UPI App Directly</a>
+  </div>
+  <script>
+    const API = location.origin;
+    const params = new URLSearchParams(location.search);
+    document.getElementById('oid').value = params.get('order_id') || 'DB-AD8611D0';
+    async function loadQr() {
+      const oid = document.getElementById('oid').value.trim();
+      const res = await fetch(`${API}/api/store/payments/create-upi-qr`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ order_id: oid, mode: 'dynamic' })
+      }).then(r => r.json());
+      if (!res.image_url) { document.getElementById('meta').innerText = res.detail || 'Error generating QR'; return; }
+      document.getElementById('amt').innerText = `₹${res.amount_inr}.00`;
+      document.getElementById('qrImg').src = res.image_url;
+      document.getElementById('qrWrap').style.display = 'inline-block';
+      document.getElementById('meta').innerText = `Order: ${res.order_id} • Provider: ${res.provider} • QR ID: ${res.qr_id}`;
+      const btn = document.getElementById('upiBtn');
+      btn.href = res.upi_uri;
+      btn.style.display = 'block';
+    }
+    loadQr();
+  </script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-﻿import asyncio, base64, hashlib, hmac, json, os, secrets, time
+import asyncio, base64, hashlib, hmac, json, os, secrets, time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -527,7 +527,7 @@ def invoice(oid:str,u=Depends(current)):
     from fastapi.responses import PlainTextResponse
     with db() as c:
         o=accessible(c,u,oid)
-        lines=["DealBasket â€” COD order summary" if o["launch_estimate"] else "DealBasket â€” DEMO INVOICE",oid,o["store_name"],"Not a tax invoice or proof of payment." if o["launch_estimate"] else "No real payment or tax invoice.",*["%s x %s @ INR %.2f"%(x["quantity"],x["name"],x["price"]/100) for x in o["items"]],f"Delivery INR {o['delivery_fee']/100:.2f}",f"Total INR {o['total']/100:.2f}",f"Status {o['status']}"]
+        lines=["DealBasket — COD order summary" if o["launch_estimate"] else "DealBasket — DEMO INVOICE",oid,o["store_name"],"Not a tax invoice or proof of payment." if o["launch_estimate"] else "No real payment or tax invoice.",*["%s x %s @ INR %.2f"%(x["quantity"],x["name"],x["price"]/100) for x in o["items"]],f"Delivery INR {o['delivery_fee']/100:.2f}",f"Total INR {o['total']/100:.2f}",f"Status {o['status']}"]
         return PlainTextResponse("\n".join(lines),headers={"Content-Disposition":f'attachment; filename="{oid}.txt"'})
 def reconcile_cod(c,parent):
     if not LAUNCH_MODE:return
@@ -565,6 +565,9 @@ def status(oid:str,body:Status,u=Depends(role("vendor","delivery","admin"))):
         if u["role"]=="vendor" and body.status not in ("CONFIRMED","PICKING","PACKED","READY"): error(403,"Delivery status reserved for riders.")
         if u["role"]=="delivery" and body.status not in ("PICKED_UP","OUT_FOR_DELIVERY","ARRIVING","DELIVERED"): error(403,"Store must prepare order.")
         if LAUNCH_MODE and body.status in ("PICKED_UP","OUT_FOR_DELIVERY","ARRIVING","DELIVERED") and u["role"]!="delivery":error(403,"Only assigned riders may report delivery progress.")
+        if LAUNCH_MODE and body.status=="PICKED_UP":
+            from .v15_commerce import require_acceptance
+            require_acceptance(c,oid,u["id"])
         if body.status=="DELIVERED":
             rate_limit("delivery-otp",(u["id"],oid),5,300)
             if not secrets.compare_digest(o["otp"],body.otp):error(422,"Incorrect delivery OTP.")
@@ -638,7 +641,7 @@ def inventory_import(body:InventoryCSV,u=Depends(role("vendor"))):
     import csv,io
     rows=list(csv.DictReader(io.StringIO(body.csv)))
     required={"listing_id","mrp_paise","price_paise","stock","offer_start","offer_end","visible","offer_kind"}
-    if not rows or len(rows)>500 or not required.issubset(rows[0]): error(422,"CSV must have 1â€“500 rows and all template headers.")
+    if not rows or len(rows)>500 or not required.issubset(rows[0]): error(422,"CSV must have 1–500 rows and all template headers.")
     with db(True) as c:
         count=0
         for row in rows:
@@ -733,10 +736,14 @@ def prometheus(u=Depends(role("admin"))):return metrics_response()
 from .platform import router as platform_router
 app.include_router(platform_router)
 
-from .rider_portal import router as rider_v14_router
-app.include_router(rider_v14_router)
+# V15: legacy router retained on disk; disabled at runtime.
+
+# V15: legacy router retained on disk; disabled at runtime.
 
 web=Path(__file__).resolve().parents[2]/"web"/"public"
+# DEALBASKET_V15_ADDON
+from .v15_commerce import install as install_v15
+install_v15(app)
 if web.exists(): app.mount("/",StaticFiles(directory=web,html=True),name="web")
 
 

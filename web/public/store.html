@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DealBasket — 10 Min Delivery</title>
+  <style>
+    :root { --bg:#f4f6f9; --card:#fff; --ink:#1c1c1c; --muted:#6b7280; --green:#0c831f; --green-light:#e8f5e9; --yellow:#f8cb46; --blue:#2563eb; --border:#e5e7eb; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--ink); padding-bottom: 92px; }
+    header { position: sticky; top: 0; z-index: 30; background: #fff; border-bottom: 1px solid var(--border); box-shadow: 0 2px 6px rgba(0,0,0,0.04); }
+    .hdr-inner { max-width: 1200px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .logo { font-size: 1.5rem; font-weight: 900; letter-spacing: -0.6px; color: #f8cb46; -webkit-text-stroke: 0.4px #d9a406; }
+    .logo b { color: var(--green); -webkit-text-stroke: 0; }
+    .eta-box { border-left: 1px solid var(--border); padding-left: 14px; line-height: 1.2; cursor: pointer; }
+    .eta-box:hover .eta-sub { color: var(--green); }
+    .eta-top { font-size: 0.95rem; font-weight: 800; }
+    .eta-sub { font-size: 0.78rem; color: var(--muted); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .search-box { flex: 1; min-width: 200px; position: relative; }
+    .search-box input { width: 100%; padding: 11px 14px 11px 38px; border: 1px solid var(--border); border-radius: 10px; background: #f8fafc; font-size: 0.9rem; outline: none; }
+    .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 0.9rem; }
+    .hdr-actions { display: flex; align-items: center; gap: 10px; }
+    .pill-link { font-size: 0.82rem; font-weight: 700; color: var(--ink); text-decoration: none; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
+    .cart-hdr-btn { background: var(--green); color: #fff; border: none; border-radius: 10px; padding: 9px 14px; font-weight: 800; font-size: 0.86rem; cursor: pointer; }
+    main { max-width: 1200px; margin: 0 auto; padding: 14px 16px; }
+    .hero { background: linear-gradient(110deg, #0c831f, #16a34a); color: #fff; border-radius: 16px; padding: 20px 24px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; gap: 16px; }
+    .hero h1 { margin: 0 0 6px; font-size: 1.4rem; font-weight: 900; }
+    .hero p { margin: 0; font-size: 0.9rem; opacity: 0.95; }
+    .hero img { width: 120px; height: 84px; object-fit: cover; border-radius: 12px; border: 2px solid rgba(255,255,255,0.4); }
+    .cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 10px; margin-bottom: 20px; }
+    .cat-tile { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 8px 6px; text-align: center; cursor: pointer; transition: 0.15s; }
+    .cat-tile.active, .cat-tile:hover { border-color: var(--green); background: var(--green-light); }
+    .cat-img { width: 62px; height: 62px; margin: 0 auto 6px; border-radius: 10px; overflow: hidden; background: #f1f5f9; }
+    .cat-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .cat-name { font-size: 0.74rem; font-weight: 700; line-height: 1.25; }
+    .shelf-head { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 12px; }
+    .shelf-head h2 { margin: 0; font-size: 1.12rem; font-weight: 800; }
+    .prod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 12px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; position: relative; }
+    .off-ribbon { position: absolute; top: 0; left: 10px; z-index: 2; background: var(--blue); color: #fff; font-size: 0.65rem; font-weight: 800; padding: 3px 6px; border-radius: 0 0 6px 6px; }
+    .thumb { height: 128px; border-radius: 8px; background: #f8fafc; overflow: hidden; margin-bottom: 8px; }
+    .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .eta-pill { background: #f3f4f6; color: #374151; font-size: 0.66rem; font-weight: 800; padding: 2px 6px; border-radius: 4px; width: fit-content; margin-bottom: 4px; }
+    .p-name { font-size: 0.84rem; font-weight: 700; line-height: 1.3; min-height: 35px; }
+    .p-wt { font-size: 0.75rem; color: var(--muted); margin: 4px 0 8px; }
+    .p-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; }
+    .p-price { font-size: 0.92rem; font-weight: 800; }
+    .p-mrp { font-size: 0.74rem; color: var(--muted); text-decoration: line-through; }
+    .add-btn { border: 1.5px solid var(--green); color: var(--green); background: #f7fff9; font-weight: 800; font-size: 0.78rem; padding: 6px 14px; border-radius: 8px; cursor: pointer; }
+    .stepper { display: inline-flex; align-items: center; background: var(--green); color: #fff; border-radius: 8px; height: 31px; }
+    .stepper button { background: transparent; border: none; color: #fff; font-size: 1rem; font-weight: 800; padding: 0 9px; cursor: pointer; }
+    .stepper span { font-size: 0.82rem; font-weight: 800; min-width: 18px; text-align: center; }
+
+    /* Modals & Drawers */
+    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 50; display: none; justify-content: flex-end; }
+    .overlay.open { display: flex; }
+    .modal-center { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 60; display: none; align-items: center; justify-content: center; padding: 16px; }
+    .modal-center.open { display: flex; }
+    .modal-card { background: #fff; border-radius: 16px; width: 100%; max-width: 440px; padding: 18px; box-shadow: 0 20px 40px rgba(0,0,0,0.2); }
+    .modal-card h3 { margin: 0 0 10px; font-size: 1.05rem; }
+    .modal-card input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 0.9rem; margin-bottom: 10px; }
+    .btn-primary { width: 100%; padding: 11px; border: none; border-radius: 10px; background: var(--green); color: #fff; font-weight: 800; cursor: pointer; margin-bottom: 8px; }
+    .btn-outline { width: 100%; padding: 10px; border: 1.5px solid var(--green); border-radius: 10px; background: #f0fdf4; color: var(--green); font-weight: 800; cursor: pointer; }
+    .drawer { width: 100%; max-width: 400px; background: #f4f6f9; height: 100%; display: flex; flex-direction: column; }
+    .drawer-hdr { background: #fff; padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    .drawer-body { flex: 1; overflow-y: auto; padding: 12px; }
+    .d-card { background: #fff; border-radius: 12px; padding: 12px; margin-bottom: 10px; border: 1px solid var(--border); }
+    .d-card input { width: 100%; padding: 9px 10px; margin-top: 6px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.86rem; }
+    .bill-row { display: flex; justify-content: space-between; font-size: 0.86rem; margin: 5px 0; }
+    .bill-row.total { font-weight: 800; font-size: 0.98rem; border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+    .drawer-foot { background: #fff; padding: 12px 16px; border-top: 1px solid var(--border); }
+    .checkout-btn { width: 100%; background: var(--green); color: #fff; border: none; border-radius: 10px; padding: 13px; font-size: 0.95rem; font-weight: 800; cursor: pointer; display: flex; justify-content: space-between; }
+  </style>
+<!-- DB-MOBILE-START -->
+<link rel="manifest" href="/db-mobile-customer.webmanifest">
+<link rel="apple-touch-icon" href="/db-mobile-icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="/db-mobile.css">
+<script defer src="/db-mobile.js" data-portal="customer"></script>
+<!-- DB-MOBILE-END -->
+</head>
+<body>
+  <header>
+    <div class="hdr-inner">
+      <div class="logo">Deal<b>Basket</b></div>
+      <div class="eta-box" onclick="openLocModal(true)" title="Change delivery location">
+        <div class="eta-top">Delivery in 10 minutes</div>
+        <div class="eta-sub" id="loc-label">Select your location ▾</div>
+      </div>
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input id="search" type="search" placeholder='Search "milk", "rice", "atta", "charger"...' oninput="renderProducts()" />
+      </div>
+      <div class="hdr-actions">
+        <a class="pill-link" href="/rider.html">Rider App</a>
+        <button class="cart-hdr-btn" onclick="toggleCart(true)">🛒 <span id="hdr-cart-txt">My Cart</span></button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div>
+        <h1>Fresh Groceries & Essentials in 10 Mins</h1>
+        <p>Real photos • Live PostgreSQL inventory • Cash on Delivery & OTP verification</p>
+      </div>
+      <img src="https://images.unsplash.com/photo-1542838132-92c53300491e?w=400&q=80" alt="Fresh groceries" />
+    </div>
+
+    <div class="shelf-head"><h2>Shop by Category</h2></div>
+    <div class="cat-grid" id="cat-grid"></div>
+
+    <div class="shelf-head"><h2 id="shelf-title">Live In-Stock Catalog</h2></div>
+    <div class="prod-grid" id="prod-grid">Loading live catalog...</div>
+  </main>
+
+  <!-- Location Picker Modal -->
+  <div class="modal-center" id="loc-modal" onclick="if(event.target===this) openLocModal(false)">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h3 style="margin:0;">Select Delivery Location</h3>
+        <button style="background:none;border:none;font-size:1.2rem;cursor:pointer;" onclick="openLocModal(false)">✕</button>
+      </div>
+      <button class="btn-outline" onclick="detectGPS()">Detect my current location (GPS)</button>
+      <div id="gps-status" style="font-size:0.78rem;color:#6b7280;margin:6px 0 12px;"></div>
+      <input id="loc-input" placeholder="Enter area, city, or pincode (e.g. Jammikunta, Hyderabad)" />
+      <button class="btn-primary" onclick="saveManualLocation()">Save Delivery Location</button>
+    </div>
+  </div>
+
+  <!-- Cart Drawer -->
+  <div class="overlay" id="cart-overlay" onclick="if(event.target===this) toggleCart(false)">
+    <div class="drawer">
+      <div class="drawer-hdr">
+        <h3 style="margin:0;">My Cart & Checkout</h3>
+        <button style="background:none;border:none;font-size:1.2rem;cursor:pointer;" onclick="toggleCart(false)">✕</button>
+      </div>
+      <div class="drawer-body" id="drawer-body"></div>
+      <div class="drawer-foot">
+        <button class="checkout-btn" onclick="placeOrder()">
+          <span id="btn-total">₹0</span>
+          <span>Place Order →</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CATEGORIES = [
+      { id:'all', name:'All Items', img:'https://images.unsplash.com/photo-1542838132-92c53300491e?w=200&q=80' },
+      { id:'fresh', name:'Vegetables & Fruits', img:'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=200&q=80' },
+      { id:'dairy', name:'Dairy, Bread & Eggs', img:'https://images.unsplash.com/photo-1563636619-e9143da7973b?w=200&q=80' },
+      { id:'pantry', name:'Atta, Rice & Dal', img:'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=200&q=80' },
+      { id:'oils', name:'Oil & Masala', img:'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=200&q=80' },
+      { id:'snacks', name:'Chips & Munchies', img:'https://images.unsplash.com/photo-1566478989037-eec170784d0b?w=200&q=80' },
+      { id:'drinks', name:'Cold Drinks', img:'https://images.unsplash.com/photo-1622483767028-3f66f32aef97?w=200&q=80' },
+      { id:'home', name:'Cleaning & Home', img:'https://images.unsplash.com/photo-1585421514738-01798e348b17?w=200&q=80' },
+      { id:'personal', name:'Personal Care', img:'https://images.unsplash.com/photo-1584305574647-0cc949a2bb9f?w=200&q=80' },
+      { id:'impulse', name:'Electronics', img:'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=200&q=80' }
+    ];
+
+    let PRODUCTS = [];
+    let activeCat = 'all';
+    const cart = {};
+    let userLocation = localStorage.getItem('db_user_location') || '';
+    let liveLat = null;
+    let liveLng = null;
+    let liveAcc = null;
+
+    function detectLiveNetworkLocation() {
+      const st = document.getElementById('gps-status');
+      if (!navigator.geolocation) {
+        if (st) st.textContent = 'Geolocation is not supported on this device.';
+        return;
+      }
+      if (st) st.textContent = 'Fetching live GPS / mobile network location...';
+      navigator.geolocation.watchPosition(async (pos) => {
+        liveLat = pos.coords.latitude;
+        liveLng = pos.coords.longitude;
+        liveAcc = Math.round(pos.coords.accuracy);
+        const sourceTag = liveAcc <= 50 ? 'GPS' : 'Mobile Network / Wi-Fi';
+        try {
+          const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${liveLat}&lon=${liveLng}`);
+          const d = await r.json();
+          const addr = d.address || {};
+          const label = [addr.suburb || addr.neighbourhood || addr.village || addr.town, addr.city || addr.state_district, addr.postcode].filter(Boolean).join(', ');
+          userLocation = label || `${liveLat.toFixed(4)}, ${liveLng.toFixed(4)}`;
+        } catch (e) {
+          userLocation = `${liveLat.toFixed(4)}, ${liveLng.toFixed(4)}`;
+        }
+        localStorage.setItem('db_user_location', userLocation);
+        const locLabel = document.getElementById('loc-label');
+        if (locLabel) locLabel.textContent = `${userLocation} (${sourceTag} ±${liveAcc}m) ▾`;
+        const locInput = document.getElementById('loc-input');
+        if (locInput) locInput.value = userLocation;
+        const cAddr = document.getElementById('c_addr');
+        if (cAddr && !cAddr.value) cAddr.value = userLocation;
+        if (st) st.textContent = `Live via ${sourceTag} (±${liveAcc}m)`;
+      }, () => {
+        if (st) st.textContent = 'Location permission denied. Allow location in browser settings or enter manually.';
+      }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
+    }
+
+    function updateLocUI() {
+      document.getElementById('loc-label').textContent = userLocation ? `${userLocation} ▾` : 'Select your location ▾';
+    }
+    function openLocModal(open) {
+      document.getElementById('loc-modal').classList.toggle('open', open);
+      if (open) document.getElementById('loc-input').value = userLocation;
+    }
+    function saveManualLocation() {
+      const val = document.getElementById('loc-input').value.trim();
+      if (!val) return alert('Please enter your delivery area or pincode.');
+      userLocation = val;
+      localStorage.setItem('db_user_location', userLocation);
+      updateLocUI();
+      openLocModal(false);
+    }
+    function detectGPS() {
+      const st = document.getElementById('gps-status');
+      if (!navigator.geolocation) { st.textContent = 'Geolocation is not supported in this browser.'; return; }
+      st.textContent = 'Detecting your GPS location...';
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords;
+          const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`);
+          const d = await r.json();
+          const addr = d.address || {};
+          const label = [addr.suburb || addr.neighbourhood || addr.village || addr.town, addr.city || addr.state_district, addr.postcode].filter(Boolean).join(', ');
+          userLocation = label || `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+          localStorage.setItem('db_user_location', userLocation);
+          document.getElementById('loc-input').value = userLocation;
+          updateLocUI();
+          st.textContent = 'Location updated!';
+          setTimeout(() => openLocModal(false), 500);
+        } catch (e) {
+          st.textContent = 'Could not resolve address. Enter manually below.';
+        }
+      }, () => {
+        st.textContent = 'Location permission denied. Enter manually below.';
+      });
+    }
+
+    async function loadCatalog() {
+      const res = await fetch('/api/store/catalog');
+      const data = await res.json();
+      PRODUCTS = data.products || [];
+      renderCategories();
+      renderProducts();
+    }
+    function setCat(id) { activeCat = id; renderCategories(); renderProducts(); }
+    function add(id) { cart[id] = (cart[id] || 0) + 1; renderProducts(); }
+    function dec(id) { if (!cart[id]) return; cart[id]--; if (cart[id] <= 0) delete cart[id]; renderProducts(); }
+    function toggleCart(open) { document.getElementById('cart-overlay').classList.toggle('open', open); if (open) renderCart(); }
+
+    function renderCategories() {
+      document.getElementById('cat-grid').innerHTML = CATEGORIES.map(c =>
+        `<div class="cat-tile ${activeCat===c.id?'active':''}" onclick="setCat('${c.id}')">
+          <div class="cat-img"><img src="${c.img}" alt="${c.name}" loading="lazy" /></div>
+          <div class="cat-name">${c.name}</div>
+        </div>`
+      ).join('');
+    }
+
+    function renderProducts() {
+      const q = document.getElementById('search').value.trim().toLowerCase();
+      const list = PRODUCTS.filter(p => (activeCat==='all' || p.cat===activeCat) && (!q || p.name.toLowerCase().includes(q)));
+      document.getElementById('shelf-title').textContent = `${CATEGORIES.find(c=>c.id===activeCat)?.name || 'Catalog'} (${list.length} in stock)`;
+      document.getElementById('prod-grid').innerHTML = list.map(p => {
+        const qty = cart[p.id] || 0;
+        const off = Math.round(((p.mrp - p.price) / p.mrp) * 100);
+        const btn = qty === 0
+          ? `<button class="add-btn" onclick="add(${p.id})">ADD</button>`
+          : `<div class="stepper"><button onclick="dec(${p.id})">−</button><span>${qty}</span><button onclick="add(${p.id})">+</button></div>`;
+        return `<div class="card">
+          ${off >= 5 ? `<div class="off-ribbon">${off}% OFF</div>` : ''}
+          <div class="thumb"><img src="${p.image_url}" alt="${p.name}" loading="lazy" /></div>
+          <div class="eta-pill">⏱ 10 MINS • ${p.stock_qty} left</div>
+          <div class="p-name">${p.name}</div>
+          <div class="p-wt">${p.wt}</div>
+          <div class="p-foot">
+            <div><div class="p-price">₹${p.price}</div><div class="p-mrp">₹${p.mrp}</div></div>
+            ${btn}
+          </div>
+        </div>`;
+      }).join('');
+
+      let count = 0, total = 0;
+      for (const [id, qty] of Object.entries(cart)) {
+        const p = PRODUCTS.find(x => x.id === Number(id));
+        if (p) { count += qty; total += p.price * qty; }
+      }
+      document.getElementById('hdr-cart-txt').textContent = count ? `${count} items • ₹${total}` : 'My Cart';
+      if (document.getElementById('cart-overlay').classList.contains('open')) renderCart();
+    }
+
+    function renderCart() {
+      const entries = Object.entries(cart);
+      const body = document.getElementById('drawer-body');
+      if (!entries.length) {
+        body.innerHTML = `<div class="d-card" style="text-align:center;color:#6b7280;padding:24px;">Cart is empty.</div>`;
+        document.getElementById('btn-total').textContent = '₹0';
+        return;
+      }
+      let itemsTotal = 0;
+      const html = entries.map(([id, qty]) => {
+        const p = PRODUCTS.find(x => x.id === Number(id));
+        const sub = p.price * qty;
+        itemsTotal += sub;
+        return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #f1f5f9;">
+          <img src="${p.image_url}" style="width:42px;height:42px;border-radius:8px;object-fit:cover;" />
+          <div style="flex:1;"><strong style="font-size:0.84rem;">${p.name}</strong><div style="font-size:0.74rem;color:#6b7280;">${p.wt} • ₹${sub}</div></div>
+          <div class="stepper"><button onclick="dec(${p.id})">−</button><span>${qty}</span><button onclick="add(${p.id})">+</button></div>
+        </div>`;
+      }).join('');
+      const delivery = itemsTotal >= 199 ? 0 : 25;
+      const handling = 5;
+      const grand = itemsTotal + delivery + handling;
+      body.innerHTML = `
+        <div class="d-card">${html}</div>
+        <div class="d-card">
+          <div style="font-weight:800;margin-bottom:6px;">Delivery Details & Address</div>
+          <input id="c_name" placeholder="Full Name *" />
+          <input id="c_phone" placeholder="Mobile Number *" onblur="loadSavedAddresses()" />
+          <div id="saved-addr-box" style="margin-top:6px;"></div>
+          <select id="c_label" style="width:100%;padding:9px 10px;margin-top:6px;border:1px solid #e5e7eb;border-radius:8px;font-size:0.86rem;background:#fff;">
+            <option value="Home">Save as: Home</option>
+            <option value="Work">Save as: Work</option>
+            <option value="Other">Save as: Other</option>
+          </select>
+          <input id="c_flat" placeholder="House / Flat / Floor No. *" />
+          <input id="c_addr" placeholder="Area / Street / Colony *" value="${userLocation}" />
+          <input id="c_landmark" placeholder="Nearby Landmark (optional)" />
+        </div>
+        <div class="d-card">
+          <div style="font-weight:800;margin-bottom:6px;">Payment Method</div>
+          <label style="display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:0.86rem;">
+            <input type="radio" name="pay_mode" value="PhonePe UPI" checked /> PhonePe (UPI)
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:0.86rem;">
+            <input type="radio" name="pay_mode" value="Google Pay (UPI)" /> Google Pay / GPay (UPI)
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:0.86rem;">
+            <input type="radio" name="pay_mode" value="Other UPI" /> Paytm / Other UPI App
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid #e5e7eb;border-radius:8px;cursor:pointer;font-size:0.86rem;">
+            <input type="radio" name="pay_mode" value="COD" /> Cash on Delivery (COD)
+          </label>
+          <input id="upi_id" placeholder="Enter UPI ID (optional, e.g. name@ybl)" style="margin-top:8px;" />
+        </div>
+        <div class="d-card">
+          <div style="font-weight:800;margin-bottom:6px;">Bill Details</div>
+          <div class="bill-row"><span>Items total</span><span>₹${itemsTotal}</span></div>
+          <div class="bill-row"><span>Delivery charge</span><span>${delivery===0?'FREE':'₹'+delivery}</span></div>
+          <div class="bill-row"><span>Handling charge</span><span>₹${handling}</span></div>
+          <div class="bill-row total"><span>Grand total</span><span>₹${grand}</span></div>
+        </div>`;
+      document.getElementById('btn-total').textContent = `₹${grand}`;
+    }
+
+    async function placeOrder() {
+      const entries = Object.entries(cart);
+      if (!entries.length) return alert('Cart is empty!');
+      const payload = {
+        customer_name: (document.getElementById('c_name').value || '').trim(),
+        customer_phone: (document.getElementById('c_phone').value || '').trim(),
+        address: [
+          (document.getElementById('c_flat')?.value || '').trim(),
+          (document.getElementById('c_addr')?.value || '').trim(),
+          (document.getElementById('c_landmark')?.value || '').trim() ? 'Near ' + document.getElementById('c_landmark').value.trim() : ''
+        ].filter(Boolean).join(', '),
+        lat: liveLat,
+        lng: liveLng,
+        payment_mode: (document.querySelector('input[name="pay_mode"]:checked')?.value || 'COD'),
+        items: entries.map(([id, qty]) => ({ product_id: Number(id), qty }))
+      };
+      if (!payload.customer_name || !payload.customer_phone || !payload.address) {
+        return alert('Please enter your name, mobile number, and delivery address.');
+      }
+      const res = await fetch('/api/store/orders', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+      const data = await res.json();
+      if (!res.ok) return alert('Error: ' + (data.detail || 'Could not place order'));
+      alert(`Order Placed in PostgreSQL!\n\nOrder ID: ${data.order_id}\nGrand Total: ₹${data.grand_total} (${data.payment_mode})\nDelivery OTP: ${data.delivery_otp}\nETA: ${data.eta_minutes} mins`);
+      Object.keys(cart).forEach(k => delete cart[k]);
+      toggleCart(false);
+      await loadCatalog();
+    }
+
+    updateLocUI();
+    loadCatalog();
+    detectLiveNetworkLocation();
+  </script>
+</body>
+</html>

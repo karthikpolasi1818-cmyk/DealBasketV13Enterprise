@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DealBasket Admin — Operations & Settlements</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; padding: 20px; }
+    h1 { margin: 0 0 6px; font-size: 22px; color: #38bdf8; }
+    .sub { color: #94a3b8; font-size: 13px; margin-bottom: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px; }
+    .kpi-label { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: .5px; }
+    .kpi-val { font-size: 24px; font-weight: 700; margin-top: 6px; color: #f8fafc; }
+    .section { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 16px; overflow-x: auto; }
+    .section h2 { margin: 0 0 12px; font-size: 16px; color: #e2e8f0; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid #334155; text-align: left; }
+    th { color: #94a3b8; font-weight: 600; }
+    button { background: #0ea5e9; color: #fff; border: none; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; margin-right: 4px; }
+    button.reject { background: #ef4444; }
+    button.refresh { background: #10b981; margin-bottom: 14px; padding: 8px 14px; font-weight: 600; }
+    .badge { padding: 2px 8px; border-radius: 99px; font-size: 11px; background: #334155; }
+    .badge.approved, .badge.inwarded, .badge.paid { background: #065f46; color: #6ee7b7; }
+    .badge.pending, .badge.open, .badge.issued { background: #78350f; color: #fde68a; }
+    .badge.rejected { background: #7f1d1d; color: #fca5a5; }
+  </style>
+<!-- DB-MOBILE-START -->
+<link rel="stylesheet" href="/db-mobile.css">
+<script defer src="/db-mobile.js" data-portal="aux"></script>
+<!-- DB-MOBILE-END -->
+</head>
+<body>
+  <h1>DealBasket Enterprise — Admin Operations Hub</h1>
+  <div class="sub">Live Settlements • Merchant KYC Approval • Purchase Orders • Support &amp; Partial Refunds</div>
+  <button class="refresh" onclick="loadAll()">↻ Refresh All Live Data</button>
+
+  <div class="grid" id="kpis"></div>
+
+  <div class="section">
+    <h2>1. Merchant KYC Approval Gate</h2>
+    <table>
+      <thead><tr><th>ID</th><th>Store</th><th>Owner / Phone</th><th>GST / FSSAI</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody id="merchants"></tbody>
+    </table>
+  </div>
+
+  <div class="section">
+    <h2>2. Purchase Orders &amp; Dark Store Inwarding</h2>
+    <table>
+      <thead><tr><th>PO ID</th><th>SKU / EAN</th><th>HSN / GST</th><th>Ordered / Recd</th><th>Batch / Bin / Exp</th><th>Status</th></tr></thead>
+      <tbody id="pos"></tbody>
+    </table>
+  </div>
+
+  <div class="section">
+    <h2>3. Support &amp; Partial Refund Tickets</h2>
+    <table>
+      <thead><tr><th>Ticket ID</th><th>Order ID</th><th>Phone</th><th>Issue</th><th>Refund (₹)</th><th>Status</th></tr></thead>
+      <tbody id="tickets"></tbody>
+    </table>
+  </div>
+
+  <div class="section">
+    <h2>4. Recent Split Ledger Entries</h2>
+    <table>
+      <thead><tr><th>Order</th><th>Type</th><th>Party</th><th>Amount (₹)</th><th>Status</th><th>UTR</th></tr></thead>
+      <tbody id="ledger"></tbody>
+    </table>
+  </div>
+
+  <script>
+    const API = location.origin;
+    async function approveMerchant(id, status) {
+      await fetch(`${API}/api/store/admin/merchants/${id}/approve`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ status })
+      });
+      loadAll();
+    }
+    async function loadAll() {
+      const [sum, mer, po, tkt, led] = await Promise.all([
+        fetch(`${API}/api/store/admin/settlements/summary`).then(r => r.json()).catch(() => ({})),
+        fetch(`${API}/api/store/admin/merchants`).then(r => r.json()).catch(() => ({merchants:[]})),
+        fetch(`${API}/api/store/admin/purchase-orders`).then(r => r.json()).catch(() => ({purchase_orders:[]})),
+        fetch(`${API}/api/store/admin/support/tickets`).then(r => r.json()).catch(() => ({tickets:[]})),
+        fetch(`${API}/api/store/admin/ledger`).then(r => r.json()).catch(() => ({ledger:[]}))
+      ]);
+      const k = [
+        ['Online Collected', `₹${sum.customer_online_collected ?? 0}`],
+        ['Merchant T+7 Net Due', `₹${sum.merchant_settlement_t7?.net_payout_due ?? 0}`],
+        ['Rider Weekly Net', `₹${sum.rider_settlement_weekly?.net_transfer_amount ?? 0}`],
+        ['COD Cash to Deduct', `₹${sum.rider_settlement_weekly?.cod_floating_cash_to_deduct ?? 0}`],
+        ['Platform Revenue', `₹${sum.platform_revenue_earned ?? 0}`],
+        ['Refunds Initiated', `₹${sum.refunds_initiated ?? 0}`]
+      ];
+      document.getElementById('kpis').innerHTML = k.map(([l,v]) => `<div class="card"><div class="kpi-label">${l}</div><div class="kpi-val">${v}</div></div>`).join('');
+
+      document.getElementById('merchants').innerHTML = (mer.merchants||[]).map(m =>
+        `<tr><td>${m.id}</td><td>${m.store_name}</td><td>${m.owner_name} (${m.phone})</td><td>${m.gst_no || '-'} / ${m.fssai_no || '-'}</td>
+         <td><span class="badge ${m.kyc_status}">${m.kyc_status}</span></td>
+         <td><button onclick="approveMerchant('${m.id}','approved')">Approve</button><button class="reject" onclick="approveMerchant('${m.id}','rejected')">Reject</button></td></tr>`
+      ).join('') || '<tr><td colspan="6">No merchants registered yet.</td></tr>';
+
+      document.getElementById('pos').innerHTML = (po.purchase_orders||[]).map(p =>
+        `<tr><td>${p.id}</td><td>${p.sku} (${p.ean_barcode || '-'})</td><td>${p.hsn_code || '-'} / ${p.gst_rate}%</td>
+         <td>${p.qty_ordered} / ${p.qty_received}</td><td>${p.batch_no || '-'} | ${p.bin_location || '-'} | ${p.expiry_date || '-'}</td>
+         <td><span class="badge ${p.status}">${p.status}</span></td></tr>`
+      ).join('') || '<tr><td colspan="6">No purchase orders yet.</td></tr>';
+
+      document.getElementById('tickets').innerHTML = (tkt.tickets||[]).map(t =>
+        `<tr><td>${t.id}</td><td>${t.order_id}</td><td>${t.customer_phone}</td><td>${t.issue_type}</td><td>₹${t.refund_amount}</td>
+         <td><span class="badge ${t.status}">${t.status}</span></td></tr>`
+      ).join('') || '<tr><td colspan="6">No support tickets yet.</td></tr>';
+
+      document.getElementById('ledger').innerHTML = (led.ledger||[]).slice(0,25).map(e =>
+        `<tr><td>${e.order_id}</td><td>${e.entry_type}</td><td>${e.party}</td><td>₹${e.amount}</td>
+         <td><span class="badge ${e.status}">${e.status}</span></td><td>${e.utr_ref || '-'}</td></tr>`
+      ).join('') || '<tr><td colspan="6">No ledger entries yet.</td></tr>';
+    }
+    loadAll();
+  </script>
+</body>
+</html>

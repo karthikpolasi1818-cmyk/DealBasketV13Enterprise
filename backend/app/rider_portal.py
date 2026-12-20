@@ -59,7 +59,7 @@ class RiderRegisterReq(BaseModel):
     kyc_ref: str = ""
     bank_account_ref: str = ""
     bank_ifsc: str = ""
-    preferred_zone: str = "Jammikunta"
+    preferred_zone: str = "any"
 
 class RiderStatusReq(BaseModel):
     rider_id: str

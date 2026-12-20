@@ -2,6 +2,8 @@
 import os,tempfile,time,uuid,unittest
 from pathlib import Path
 from unittest.mock import patch
+for _key in ("DEALBASKET_DATABASE_URL","DEALBASKET_REDIS_URL","DEALBASKET_ENV","DEALBASKET_LIVE_ONLY"):
+    os.environ.pop(_key,None)
 T=tempfile.TemporaryDirectory()
 os.environ.update(DEALBASKET_DB=str(Path(T.name)/"launch.sqlite3"),DEALBASKET_STORE_MODE="real",DEALBASKET_LAUNCH="1",DEALBASKET_SECRET="test-only",DEALBASKET_CATALOG="full")
 from fastapi.testclient import TestClient
@@ -99,6 +101,7 @@ class LaunchTests(unittest.TestCase):
             o=orders[0];rr=r1 if c.get("/api/me",headers=r1).json()["id"]==o["rider_id"] else r2
             for step in ["CONFIRMED","PICKING","PACKED","READY"]:
                 self.assertEqual(c.post("/api/orders/"+o["id"]+"/status",headers=v1,json={"status":step}).status_code,200)
+            self.assertEqual(c.post("/api/v15/rider/offers/"+o["id"],headers=rr,json={"accept":True}).status_code,200)
             for step in ["PICKED_UP","OUT_FOR_DELIVERY","ARRIVING"]:
                 self.assertEqual(c.post("/api/orders/"+o["id"]+"/status",headers=rr,json={"status":step}).status_code,200)
             self.assertEqual(c.post("/api/orders/"+o["id"]+"/status",headers=rr,json={"status":"DELIVERED","otp":o["otp"],"cod_received":False}).status_code,422)
