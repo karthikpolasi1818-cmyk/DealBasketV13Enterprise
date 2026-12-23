@@ -1,0 +1,22 @@
+# Private fixture API; never attach to live database or expose publicly.
+services:
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:8022:8011"
+    environment:
+      DEALBASKET_STORE_MODE: real
+      DEALBASKET_LAUNCH: "1"
+      DEALBASKET_V17_PAUSE_ORDERS: "1"
+      DEALBASKET_DB: /app/backend/data/v21-fixtures.sqlite3
+      DEALBASKET_V21_DEMO: "1"
+      DEALBASKET_PARTNER_PORTALS: "1"
+      DEALBASKET_V23_TEST: "1"
+      DEALBASKET_X_TEST_KEY: ${DEALBASKET_X_TEST_KEY:-}
+      DEALBASKET_X_TEST_SECRET: ${DEALBASKET_X_TEST_SECRET:-}
+      DEALBASKET_X_TEST_SOURCE: ${DEALBASKET_X_TEST_SOURCE:-}
+      DEALBASKET_X_TEST_WEBHOOK_SECRET: ${DEALBASKET_X_TEST_WEBHOOK_SECRET:-}
+    volumes:
+      - fixturedata:/app/backend/data
+volumes:
+  fixturedata:

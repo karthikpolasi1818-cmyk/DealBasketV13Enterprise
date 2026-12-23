@@ -1,0 +1,40 @@
+# Disposable synthetic migration/restore test; no published ports or real data.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: dealbasket_qa
+      POSTGRES_USER: dealbasket
+      POSTGRES_PASSWORD: ${DB_QA_PASSWORD:?temporary QA secret required}
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U dealbasket -d dealbasket_qa"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    volumes:
+      - qa_pg:/var/lib/postgresql/data
+      - ./scripts/v24-qa-restore.sh:/qa/restore.sh:ro
+  redis:
+    image: redis:7.4-alpine
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  api:
+    build: .
+    environment:
+      DEALBASKET_ENV: pilot
+      DEALBASKET_LAUNCH: "1"
+      DEALBASKET_STORE_MODE: real
+      DEALBASKET_V17_PAUSE_ORDERS: "1"
+      DEALBASKET_DATABASE_URL: postgresql://dealbasket:${DB_QA_PASSWORD:?temporary QA secret required}@db:5432/dealbasket_qa
+      DEALBASKET_REDIS_URL: redis://redis:6379/0
+      DEALBASKET_SECRET: ${DB_QA_SECRET:?temporary QA signing secret required}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+volumes:
+  qa_pg:

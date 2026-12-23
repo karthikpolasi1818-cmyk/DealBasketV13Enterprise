@@ -5,3 +5,4 @@ redis==5.2.1
 python-multipart
 
 openpyxl
+google-auth[requests]>=2.40,<3

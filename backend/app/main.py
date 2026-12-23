@@ -33,7 +33,7 @@ async def lifespan(app):
     init()
     if os.getenv("DEALBASKET_ENV")=="production":redis_ready()
     yield
-app=FastAPI(title="DealBasket Nearby Marketplace",version="13.0.0-enterprise-candidate",lifespan=lifespan)
+app=FastAPI(title="DealBasket Nearby Marketplace",version="22.0.0",lifespan=lifespan,docs_url=None if os.getenv("DEALBASKET_ENV")=="production" else "/docs",redoc_url=None if os.getenv("DEALBASKET_ENV")=="production" else "/redoc",openapi_url=None if os.getenv("DEALBASKET_ENV")=="production" else "/openapi.json")
 app.middleware("http")(middleware)
 app.add_middleware(CORSMiddleware,allow_origins=os.getenv("DEALBASKET_ORIGINS","http://localhost:3010,http://127.0.0.1:3010,http://localhost:3000,http://127.0.0.1:3000").split(","),allow_methods=["*"],allow_headers=["*"])
 def error(code,msg): raise HTTPException(code,msg)
@@ -78,7 +78,7 @@ attempts=defaultdict(deque)
 def health():
     from .integrations import integration_status
     with db() as c: c.execute("SELECT 1")
-    return {"status":"healthy","mode":STORE_MODE,"database":"PostgreSQL/PostGIS" if POSTGRES else "SQLite","payments":"COD only" if LAUNCH_MODE else "simulated","maps_configured":maps_provider.enabled(),"catalog":"offers" if OFFERS_ONLY else "full","ui_version":"enterprise-v13","launch_mode":LAUNCH_MODE,"redis_configured":bool(os.getenv("DEALBASKET_REDIS_URL")),"payment_sandbox_configured":bool(os.getenv("DEALBASKET_RAZORPAY_TEST_KEY","").startswith("rzp_test_") and os.getenv("DEALBASKET_RAZORPAY_TEST_SECRET") and os.getenv("DEALBASKET_RAZORPAY_TEST_WEBHOOK_SECRET") and os.getenv("DEALBASKET_ENV")!="production"),**integration_status()}
+    return {"status":"healthy","mode":STORE_MODE,"database":"PostgreSQL/PostGIS" if POSTGRES else "SQLite","payments":"COD only" if LAUNCH_MODE else "simulated","maps_configured":maps_provider.enabled(),"catalog":"offers" if OFFERS_ONLY else "full","ui_version":"v20-public-candidate","launch_mode":LAUNCH_MODE,"redis_configured":bool(os.getenv("DEALBASKET_REDIS_URL")),"payment_sandbox_configured":bool(os.getenv("DEALBASKET_RAZORPAY_TEST_KEY","").startswith("rzp_test_") and os.getenv("DEALBASKET_RAZORPAY_TEST_SECRET") and os.getenv("DEALBASKET_RAZORPAY_TEST_WEBHOOK_SECRET") and os.getenv("DEALBASKET_ENV")!="production"),**integration_status()}
 @app.post("/api/auth/login")
 def login(body:Login,request:Request):
     key=(request.client.host if request.client else "local",body.email.lower())
@@ -92,7 +92,8 @@ def login(body:Login,request:Request):
             c.execute("UPDATE users SET password=? WHERE id=?",(password_hash(body.password),u["id"]))
         return session(c,u)
 @app.post("/api/auth/register",status_code=201)
-def register(body:Register):
+def register(body:Register,request:Request):
+    rate_limit("register-ip",request.client.host if request.client else "local",10,3600)
     email=body.email.strip().lower()
     if "@" not in email: error(422,"Enter a valid email.")
     with db(True) as c:
@@ -744,6 +745,23 @@ web=Path(__file__).resolve().parents[2]/"web"/"public"
 # DEALBASKET_V15_ADDON
 from .v15_commerce import install as install_v15
 install_v15(app)
-if web.exists(): app.mount("/",StaticFiles(directory=web,html=True),name="web")
+from .v17 import install as install_v17
+install_v17(app)
+from .phone_auth import install as install_phone_auth
+install_phone_auth(app)
+from .v21 import install as install_v21
+install_v21(app)
+from .v22 import install as install_v22
+install_v22(app)
+from .partner_portals import install as install_partner_portals
+install_partner_portals(app)
+from .v23_settlements import install as install_v23
+install_v23(app)
+@app.get("/api/v20/release")
+def release_status():
+    from .v17 import ordering_paused
+    return {"version":"20.0.0","production":os.getenv("DEALBASKET_ENV")=="production","ordering_paused":ordering_paused(),"payments":"COD only" if LAUNCH_MODE else "simulated","public_candidate":os.getenv("DEALBASKET_V20_PUBLIC_CANDIDATE")=="1"}
+
+if web.exists() and os.getenv("DEALBASKET_ENV")!="production" and (os.getenv("DEALBASKET_V21_DEMO")!="1" or os.getenv("DEALBASKET_PARTNER_PORTALS")=="1"): app.mount("/",StaticFiles(directory=web,html=True),name="web")
 
 

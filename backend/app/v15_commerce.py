@@ -270,8 +270,8 @@ def install(app):
     original=app.router.lifespan_context
     @asynccontextmanager
     async def lifespan(app):
-        if os.getenv("DEALBASKET_ENV")=="production":
-            raise RuntimeError("V15 pilot requires security review before production.")
+        from .hardening import public_candidate_guard
+        public_candidate_guard()
         async with original(app):
             initialize()
             yield

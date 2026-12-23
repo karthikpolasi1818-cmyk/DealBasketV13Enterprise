@@ -1,0 +1,139 @@
+=== test_directory_demo.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 1 test in 1.758s
+
+OK
+Seeded 30 stores, 1000 products, 500 active offers, 25 categories, 50 customers, 30 riders, 100 historical orders.
+Demo contains 81 shops across all category groups.
+=== test_enterprise.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 4 tests in 0.986s
+
+OK
+=== test_excel_v19.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 2 tests in 1.901s
+
+OK
+=== test_integrations.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 2 tests in 1.864s
+
+OK
+=== test_launch.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 2 tests in 4.459s
+
+OK
+=== test_live_marketplace.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 10 tests in 1.522s
+
+OK
+=== test_marketplace.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 11 tests in 10.965s
+
+OK
+Seeded 30 stores, 1000 products, 500 active offers, 25 categories, 50 customers, 30 riders, 100 historical orders.
+Local in-process API smoke: 40 requests, 8 worker threads, 5.676 seconds (7.0 req/s); not production load testing.
+=== test_mvp_excel.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 1 test in 0.678s
+
+OK
+=== test_mvp_lifecycle.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 2 tests in 4.833s
+
+OK
+=== test_partner_portals.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 1 test in 1.219s
+
+OK
+=== test_phone_v18.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 2 tests in 0.781s
+
+OK
+Seeded 30 stores, 1000 products, 500 active offers, 25 categories, 50 customers, 30 riders, 100 historical orders.
+=== test_platform.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 4 tests in 5.564s
+
+OK
+Seeded 30 stores, 1000 products, 500 active offers, 25 categories, 50 customers, 30 riders, 100 historical orders.
+=== test_public_v20.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 3 tests in 0.289s
+
+OK
+=== test_v15.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 5 tests in 0.789s
+
+OK
+=== test_v17.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 5 tests in 0.981s
+
+OK
+=== test_v21_branch.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 5 tests in 3.727s
+
+OK
+=== test_v22.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 1 test in 2.870s
+
+OK
+=== test_v23_settlements.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 5 tests in 1.985s
+
+OK
+=== test_v25_email.py ===
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+----------------------------------------------------------------------
+Ran 3 tests in 0.218s
+
+OK

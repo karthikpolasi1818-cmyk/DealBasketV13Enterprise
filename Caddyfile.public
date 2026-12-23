@@ -1,0 +1,22 @@
+{$DEALBASKET_DOMAIN} {
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+    request_body {
+        max_size 5MB
+    }
+    @api path /api/*
+    handle @api {
+        reverse_proxy api:8011
+    }
+    @policy path /privacy.html /delete-account.html
+    handle @policy {
+        root * /srv/policy
+        file_server
+    }
+    handle {
+        respond "DealBasket mobile API" 404
+    }
+}

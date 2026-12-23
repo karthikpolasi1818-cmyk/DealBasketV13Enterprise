@@ -1,0 +1,89 @@
+name: dealbasket-v20-public
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: dealbasket
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dealbasket -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server","--appendonly","yes","--requirepass","${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL","REDISCLI_AUTH=${REDIS_PASSWORD} redis-cli ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  api:
+    image: dealbasket-v20-public-api:latest
+    build: .
+    environment:
+      DEALBASKET_ENV: production
+      DEALBASKET_V20_PUBLIC_CANDIDATE: "1"
+      DEALBASKET_RELEASE_APPROVED: ${DEALBASKET_RELEASE_APPROVED:?explicit operator approval required}
+      DEALBASKET_STORE_MODE: real
+      DEALBASKET_LAUNCH: "1"
+      DEALBASKET_LIVE_ONLY: "1"
+      DEALBASKET_V17_PAUSE_ORDERS: "1"
+      DEALBASKET_FCM_ENABLED: "0"
+      DEALBASKET_ONDC_MODE: disabled
+      DEALBASKET_DATABASE_URL: postgresql://dealbasket:${DB_PASSWORD}@db:5432/dealbasket
+      DEALBASKET_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      DEALBASKET_SECRET: ${DEALBASKET_SECRET:?set signing secret}
+      DEALBASKET_SMTP_HOST: ${DEALBASKET_SMTP_HOST:-}
+      DEALBASKET_SMTP_PORT: ${DEALBASKET_SMTP_PORT:-587}
+      DEALBASKET_SMTP_FROM: ${DEALBASKET_SMTP_FROM:-}
+      DEALBASKET_SMTP_USER: ${DEALBASKET_SMTP_USER:-}
+      DEALBASKET_SMTP_PASSWORD: ${DEALBASKET_SMTP_PASSWORD:-}
+      DEALBASKET_MAPS_KEY: ${DEALBASKET_MAPS_KEY:-}
+      DEALBASKET_ORIGINS: https://${DEALBASKET_DOMAIN:?set API domain}
+    command: ["uvicorn","app.main:app","--host","0.0.0.0","--port","8011","--workers","1","--no-access-log","--proxy-headers","--forwarded-allow-ips","172.31.40.2"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      default: {}
+      public_proxy: {}
+  proxy:
+    image: caddy:2.10-alpine
+    environment:
+      DEALBASKET_DOMAIN: ${DEALBASKET_DOMAIN}
+    ports: ["80:80","443:443"]
+    volumes:
+      - ./Caddyfile.public:/etc/caddy/Caddyfile:ro
+      - ./public-policy:/srv/policy:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    networks:
+      public_proxy:
+        ipv4_address: 172.31.40.2
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  pgdata:
+  redisdata:
+  caddydata:
+  caddyconfig:
+networks:
+  public_proxy:
+    ipam:
+      config:
+        - subnet: 172.31.40.0/24

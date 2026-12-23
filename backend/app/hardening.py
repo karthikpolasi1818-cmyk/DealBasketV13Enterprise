@@ -20,8 +20,18 @@ def redis_ready():
         return False
     except Exception:
         raise HTTPException(503,"Rate-limit service unavailable.")
+def public_candidate_guard():
+    """Production code stays gated; public candidate is browse/support only."""
+    if os.getenv("DEALBASKET_ENV")!="production":return
+    if (os.getenv("DEALBASKET_V20_PUBLIC_CANDIDATE")!="1" or
+        os.getenv("DEALBASKET_RELEASE_APPROVED")!="1" or
+        os.getenv("DEALBASKET_V17_PAUSE_ORDERS")!="1" or
+        os.getenv("DEALBASKET_LIVE_ONLY")!="1"):
+        raise RuntimeError("V20 public candidate requires operator approval, real-only launch and paused ordering.")
+
 def enterprise_guard(secret,launch,postgres):
     if PRODUCTION:
+        public_candidate_guard()
         if os.getenv("DEALBASKET_RELEASE_APPROVED")!="1":raise RuntimeError("Public deployment requires explicit operator approval after readiness checks.")
         if not launch or not postgres or not os.getenv("DEALBASKET_REDIS_URL") or not os.getenv("DEALBASKET_SECRET") or len(secret)<48:
             raise RuntimeError("Production requires real-only launch, PostgreSQL, Redis, and a strong explicit signing secret.")

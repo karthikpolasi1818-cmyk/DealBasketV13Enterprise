@@ -1,4 +1,4 @@
-name: Verify DealBasket
+﻿name: Verify DealBasket
 on: [push, pull_request]
 jobs:
   regression:
@@ -8,7 +8,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r backend/requirements.txt
+      - run: pip install -r backend/requirements-enterprise.txt
       - run: |
           cd backend
           for f in tests/test_*.py; do python -m unittest discover -s tests -p "$(basename "$f")" -q || exit 1; done
@@ -32,3 +32,4 @@ jobs:
           docker compose run --rm --no-deps api python tests/postgres_smoke.py
       - if: always()
         run: docker compose down -v
+

@@ -21,3 +21,24 @@ __pycache__/
 node_modules/
 .DS_Store
 Thumbs.db
+
+# Additional release and credential protection
+!.env.public.example
+*.dump
+*.bak
+*.sqlite
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.apk
+*.aab
+*.ipa
+key.properties
+local.properties
+google-services.json
+GoogleService-Info.plist
+.dart_tool/
+.gradle/
+build/

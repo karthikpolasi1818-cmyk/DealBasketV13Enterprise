@@ -26,9 +26,14 @@ class Apply(BaseModel):
     fee:int=Field(default=0,ge=0,le=100000)
     minimum:int=Field(default=0,ge=0,le=1000000)
     authorized:bool=False
+    phone:str=Field(default="",max_length=25)
+    vehicle:str=Field(default="",max_length=80)
 
 @router.post("/platform/apply",status_code=201)
-def apply(body:Apply):
+def apply(body:Apply,request:Request):
+    from .hardening import rate_limit
+    rate_limit("partner-application",request.client.host if request.client else "local",12,60)
+    if body.phone and not __import__("re").fullmatch(r"\+?[0-9]{10,15}",body.phone.strip()):error(422,"Enter a valid contact phone.")
     email=body.email.strip().lower()
     if body.kind=="vendor" and body.shop_group not in SHOP_GROUPS:error(422,"Choose a supported shop category.")
     if "@" not in email or not body.name.strip(): error(422,"Valid name and email required.")
@@ -65,9 +70,10 @@ def review(aid:str,body:Review,u=Depends(role("admin"))):
                 pid=d["place_id"].strip() if REAL_MODE else "demo-"+aid
                 if one(c,"SELECT store_id FROM partner_stores WHERE place_id=?",(pid,)): error(409,"Place ID already registered.")
                 sid=uid("store")
-                c.execute("INSERT INTO stores VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(sid,user,d["store_name"],d["address"],d["lat"],d["lon"],d["radius"],d["fee"],d["minimum"],0,0,1,1))
+                c.execute("INSERT INTO stores VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(sid,user,d["store_name"],d["address"],d["lat"],d["lon"],d["radius"],d["fee"],d["minimum"],0,0,0 if LAUNCH_MODE else 1,1))
                 c.execute("INSERT INTO partner_stores VALUES(?,?,1,?)",(sid,pid,now()))
                 c.execute("INSERT INTO store_profiles VALUES(?,?)",(sid,d.get("shop_group","general")))
+                if LAUNCH_MODE:c.execute("INSERT INTO launch_stores(store_id,enabled,prep_minutes) VALUES(?,0,5)",(sid,))
             else:
                 c.execute("INSERT INTO rider_state VALUES(?,0,?,?)",(user,d["lat"],d["lon"]))
             c.execute("UPDATE users SET active=1 WHERE id=?",(user,))
@@ -246,13 +252,14 @@ def smtp_send(email,code):
 @router.post("/platform/otp/request")
 def request_code(b:CodeRequest,request:Request):
     from .hardening import rate_limit
+    rate_limit("email-code-ip",request.client.host if request.client else "local",15,900)
     rate_limit("email-code",b.email.strip().lower(),3,900)
     if REAL_MODE and not (os.getenv("DEALBASKET_SMTP_HOST") and os.getenv("DEALBASKET_SMTP_FROM")):error(503,"Email OTP provider not configured. Use password sign-in.")
     if not REAL_MODE and request.client and request.client.host not in ("127.0.0.1","::1","testclient"):error(403,"Local demo OTP only.")
     challenge=uid("otp");code=f"{secrets.randbelow(1000000):06}"
     with db(True) as c:
         u=one(c,"SELECT id,email FROM users WHERE email=? AND active=1 AND role='customer'",(b.email.strip().lower(),))
-        if not u:return {"challenge":challenge,"message":"If the customer account exists, a code is available."}
+        if not u:return {"challenge":challenge,"message":"If the customer account exists, check your email for a code."}
         if one(c,"SELECT count(*) n FROM login_codes WHERE user_id=? AND created>?",(u["id"],now()-900))["n"]>=3:error(429,"Too many codes. Try later.")
         c.execute("UPDATE login_codes SET consumed=1 WHERE user_id=?",(u["id"],))
         c.execute("INSERT INTO login_codes(id,user_id,digest,expires,created) VALUES(?,?,?,?,?)",(challenge,u["id"],digest_code(challenge,code),now()+300,now()))
@@ -261,7 +268,7 @@ def request_code(b:CodeRequest,request:Request):
         except (OSError,smtplib.SMTPException,KeyError,ValueError):
             with db(True) as c:c.execute("UPDATE login_codes SET consumed=1 WHERE id=?",(challenge,))
             error(503,"Email delivery unavailable.")
-    return {"challenge":challenge,"message":"Check your email for a code." if REAL_MODE else "Local demo code (no email was sent).",**({} if REAL_MODE else {"demo_code":code})}
+    return {"challenge":challenge,"message":"If the customer account exists, check your email for a code." if REAL_MODE else "Local demo code (no email was sent).",**({} if REAL_MODE else {"demo_code":code})}
 @router.post("/platform/otp/verify")
 def verify_code(b:CodeVerify):
     from .hardening import rate_limit

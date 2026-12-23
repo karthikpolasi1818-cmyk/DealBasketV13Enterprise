@@ -1,5 +1,6 @@
 """Launch operator controls and authorized inventory feed. All mutations require account role."""
 import csv,io
+from contextlib import nullcontext
 from fastapi import APIRouter,Depends,Query
 from pydantic import BaseModel,Field
 from .db import *
@@ -84,13 +85,13 @@ class Sync(BaseModel):
 def vendor_sync(sid:str,b:Sync,u=Depends(role("vendor"))):
     require_launch()
     return apply_snapshot(sid,b,u["id"])
-def apply_snapshot(sid,b,owner=None,pos_hash=None):
+def apply_snapshot(sid,b,owner=None,pos_hash=None,conn=None,actor=None):
     if not b.confirmed_unreserved:error(422,"Only actual unreserved inventory allocated to DealBasket is accepted.")
     if not now()-300<=b.observed_at<=now()+10:error(422,"Inventory observation is too old or in the future.")
     try:
         rows=list(csv.DictReader(io.StringIO(b.csv.lstrip("\ufeff"))))
         if not rows or len(rows)>5000:raise ValueError("Provide 1–5,000 complete SKUs.")
-        with db(True) as c:
+        with (nullcontext(conn) if conn is not None else db(True)) as c:
             if pos_hash is not None:
                 owner=pos_owner(c,sid,pos_hash)
             st=sync_state(c,sid,owner)
@@ -99,7 +100,7 @@ def apply_snapshot(sid,b,owner=None,pos_hash=None):
             count=upsert_catalog(sid,rows,owner_id=owner,snapshot=True,conn=c)
             c.execute("UPDATE launch_stores SET stock_updated=?,revision=launch_stores.revision+1 WHERE store_id=?",(min(now(),b.observed_at),sid))
             if pos_hash is not None:c.execute("UPDATE pos_credentials SET last_sync=? WHERE store_id=?",(now(),sid))
-            audit(c,owner,"pos_inventory_sync" if pos_hash is not None else "launch_inventory_sync",sid)
+            audit(c,actor or owner,"pos_inventory_sync" if pos_hash is not None else "launch_inventory_sync",sid)
             return {"updated":count,"revision":st["revision"]+1,"expires_at":min(now(),b.observed_at)+launch.STOCK_TTL}
     except (ValueError,TypeError,KeyError,csv.Error) as e:error(422,"Inventory rejected: "+str(e))
 
@@ -177,3 +178,46 @@ def pos_owner(c,sid,token_hash):
     row=one(c,"SELECT s.vendor_id FROM pos_credentials k JOIN stores s ON s.id=k.store_id JOIN users u ON u.id=s.vendor_id JOIN partner_stores p ON p.store_id=s.id WHERE k.store_id=? AND k.token_hash=? AND u.active=1 AND u.role='vendor' AND p.active=1 AND s.verified=1",(sid,token_hash))
     if not row:error(401,"Invalid or revoked POS credential.")
     return row["vendor_id"]
+
+
+# V19 Excel uses the same role, owner, revision, freshness and transaction as CSV.
+from fastapi.responses import Response
+from .excel_inventory import convert as excel_to_csv, template as excel_template
+class ExcelSync(BaseModel):
+    expected_revision:int=Field(ge=0)
+    confirmed_unreserved:bool
+    observed_at:int=Field(gt=0)
+    workbook_b64:str=Field(min_length=1,max_length=2796204)
+
+@router.get('/inventory-template.xlsx')
+def merchant_excel_template():
+    return Response(excel_template(),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={'Content-Disposition':'attachment; filename="DealBasket-Inventory.xlsx"','Cache-Control':'no-store'})
+
+@router.post('/vendor/{sid}/sync-excel')
+def merchant_excel_sync(sid:str,b:ExcelSync,u=Depends(role('vendor'))):
+    require_launch()
+    from .hardening import rate_limit
+    rate_limit('excel-sync',u['id'],10,60)
+    if not b.confirmed_unreserved:error(422,'Confirm current unreserved allocated stock.')
+    with db() as c:sync_state(c,sid,u['id'])
+    try:
+        data=Sync(expected_revision=b.expected_revision,observed_at=b.observed_at,confirmed_unreserved=b.confirmed_unreserved,csv=excel_to_csv(b.workbook_b64))
+    except ValueError as e:error(422,'Excel rejected: '+str(e))
+    return apply_snapshot(sid,data,u['id'])
+
+# V19: preview is read-only and never reserves stock.
+@router.post('/vendor/{sid}/preview-excel')
+def merchant_excel_preview(sid:str,b:ExcelSync,u=Depends(role('vendor'))):
+    require_launch()
+    from .hardening import rate_limit
+    rate_limit('excel-preview',u['id'],10,60)
+    if not b.confirmed_unreserved:error(422,'Confirm current unreserved allocated stock.')
+    if not now()-300<=b.observed_at<=now()+10:error(422,'Inventory observation is too old or in the future.')
+    with db() as c:
+        state=inventory_state(c,sid,u['id'])
+        if b.expected_revision!=state['revision']:error(409,'Inventory changed; fetch the latest revision.')
+        existing=one(c,"SELECT count(*) n FROM listings WHERE store_id=? AND visible=1",(sid,))['n']
+    try:
+        rows=list(csv.DictReader(io.StringIO(excel_to_csv(b.workbook_b64))))
+    except ValueError as e:error(422,'Excel rejected: '+str(e))
+    return {'rows':len(rows),'currently_visible':existing,'discounted':sum(int(r['price_paise'])<int(r['mrp_paise']) for r in rows),'out_of_stock':sum(int(r['stock'])==0 for r in rows),'revision':state['revision'],'reserved':state['reserved'],'snapshot':True}
