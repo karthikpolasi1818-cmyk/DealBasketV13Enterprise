@@ -22,11 +22,15 @@ node_modules/
 .DS_Store
 Thumbs.db
 
-# Additional release and credential protection
+# Production credentials and private artifacts
+.env
+.env.*
 !.env.public.example
+!.env.example
 *.dump
-*.bak
 *.sqlite
+*.sqlite3
+*.db
 *.jks
 *.keystore
 *.p12
@@ -42,3 +46,5 @@ GoogleService-Info.plist
 .dart_tool/
 .gradle/
 build/
+__pycache__/
+node_modules/
