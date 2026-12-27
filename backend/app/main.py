@@ -25,8 +25,8 @@ def valid_shape(kind,units,price,mrp):
     return kind in OFFER_KINDS and (kind!="BOGO" or (units==2 and price*2==mrp)) and (kind!="BUY2GET1" or (units==3 and price*3==mrp*2))
 
 PRODUCT_SQL="""SELECT l.*, p.name,p.brand,p.pack,p.description,p.category_id,c.name category,c.icon,
-s.name store_name,s.area,s.lat,s.lon,s.fee,s.minimum,s.service_radius,s.open,s.rating,s.verified,ps.active partner_active,pp.image_url,coalesce(sp.shop_group,'general') shop_group
-FROM listings l JOIN products p ON p.id=l.product_id JOIN categories c ON c.id=p.category_id JOIN stores s ON s.id=l.store_id LEFT JOIN partner_stores ps ON ps.store_id=s.id LEFT JOIN partner_products pp ON pp.product_id=p.id LEFT JOIN store_profiles sp ON sp.store_id=s.id"""
+s.name store_name,s.area,s.lat,s.lon,s.fee,s.minimum,s.service_radius,s.open,s.rating,s.verified,ps.active partner_active,pp.image_url,coalesce(sp.shop_group,'general') shop_group, vl.gtin canonical_gtin
+FROM listings l JOIN products p ON p.id=l.product_id JOIN categories c ON c.id=p.category_id JOIN stores s ON s.id=l.store_id LEFT JOIN partner_stores ps ON ps.store_id=s.id LEFT JOIN partner_products pp ON pp.product_id=p.id LEFT JOIN store_profiles sp ON sp.store_id=s.id LEFT JOIN v26_catalogue_links vl ON vl.product_id=p.id"""
 
 @asynccontextmanager
 async def lifespan(app):
@@ -78,7 +78,7 @@ attempts=defaultdict(deque)
 def health():
     from .integrations import integration_status
     with db() as c: c.execute("SELECT 1")
-    return {"status":"healthy","mode":STORE_MODE,"database":"PostgreSQL/PostGIS" if POSTGRES else "SQLite","payments":"COD only" if LAUNCH_MODE else "simulated","maps_configured":maps_provider.enabled(),"catalog":"offers" if OFFERS_ONLY else "full","ui_version":"v20-public-candidate","launch_mode":LAUNCH_MODE,"redis_configured":bool(os.getenv("DEALBASKET_REDIS_URL")),"payment_sandbox_configured":bool(os.getenv("DEALBASKET_RAZORPAY_TEST_KEY","").startswith("rzp_test_") and os.getenv("DEALBASKET_RAZORPAY_TEST_SECRET") and os.getenv("DEALBASKET_RAZORPAY_TEST_WEBHOOK_SECRET") and os.getenv("DEALBASKET_ENV")!="production"),**integration_status()}
+    return {"status":"healthy","mode":STORE_MODE,"database":"PostgreSQL/PostGIS" if POSTGRES else "SQLite","payments":"COD only" if LAUNCH_MODE else "simulated","maps_configured":maps_provider.enabled(),"catalog":"offers" if OFFERS_ONLY else "full","ui_version":"v20-public-candidate","source_release":"26.0.0-dev","launch_mode":LAUNCH_MODE,"redis_configured":bool(os.getenv("DEALBASKET_REDIS_URL")),"payment_sandbox_configured":bool(os.getenv("DEALBASKET_RAZORPAY_TEST_KEY","").startswith("rzp_test_") and os.getenv("DEALBASKET_RAZORPAY_TEST_SECRET") and os.getenv("DEALBASKET_RAZORPAY_TEST_WEBHOOK_SECRET") and os.getenv("DEALBASKET_ENV")!="production"),**integration_status()}
 @app.post("/api/auth/login")
 def login(body:Login,request:Request):
     key=(request.client.host if request.client else "local",body.email.lower())
@@ -231,6 +231,9 @@ def real_nearby(body:NearbyRequest,request:Request):
     if len(failures)==len(queries):error(503,"No category returned results successfully. Check the Maps key, billing and APIs.")
     return {"stores":sorted(found.values(),key=lambda p:p["distance"]),"attribution":"Google Maps","max_results":20*len(queries),"request_count":len(queries),"failed_categories":failures,"shop_type":body.shop_type,"scan":body.scan}
 def pack_key(row):
+    # Verified GTIN takes precedence over the retailer text; bundle quantity stays distinct.
+    if row.get("canonical_gtin"):
+        return ("gtin",row["canonical_gtin"],int(row.get("pack_units") or 1))
     # Retailer SKUs are store-local. Never compare dissimilar brands, sizes or bundle counts.
     return tuple(" ".join(str(row.get(k,"")).casefold().split()) for k in ("name","brand","pack"))+(int(row.get("pack_units") or 1),)
 def price_order(p):
@@ -761,6 +764,9 @@ install_v23(app)
 def release_status():
     from .v17 import ordering_paused
     return {"version":"20.0.0","production":os.getenv("DEALBASKET_ENV")=="production","ordering_paused":ordering_paused(),"payments":"COD only" if LAUNCH_MODE else "simulated","public_candidate":os.getenv("DEALBASKET_V20_PUBLIC_CANDIDATE")=="1"}
+
+from .v26 import install as install_v26
+install_v26(app)
 
 if web.exists() and os.getenv("DEALBASKET_ENV")!="production" and (os.getenv("DEALBASKET_V21_DEMO")!="1" or os.getenv("DEALBASKET_PARTNER_PORTALS")=="1"): app.mount("/",StaticFiles(directory=web,html=True),name="web")
 

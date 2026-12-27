@@ -1,0 +1,5 @@
+# Overlay only with compose.v24-qa.yaml. Isolated synthetic QA, never the live data volume.
+services:
+  api:
+    ports:
+      - "127.0.0.1:8026:8011"

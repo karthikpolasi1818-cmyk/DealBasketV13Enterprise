@@ -7,11 +7,12 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:geolocator/geolocator.dart';
 
 const role = String.fromEnvironment('DB_ROLE', defaultValue: 'customer');
-const base = String.fromEnvironment('DB_API', defaultValue: kReleaseMode ? '' : 'http://10.0.2.2:8022');
+const base = String.fromEnvironment('DB_API', defaultValue: kReleaseMode ? '' : 'http://10.0.2.2:8011');
 const names = {'customer':'DealBasket','vendor':'DealBasket Merchant','delivery':'DealBasket Delivery Partner','admin':'DealBasket Admin'};
 const ink = Color(0xff125a34), mint = Color(0xffe0f3e9);
 typedef J = Map<String,dynamic>;
@@ -211,7 +212,7 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
   String get loc=>'lat=$lat&lon=$lon&radius=$radius';
   Future<void> signIn() async {final data=obj(await api.call('/api/auth/${register?'register':'login'}',method:'POST',data:{'email':email.text.trim(),'password':password.text,if(register)'name':name.text.trim()}));
     final u=obj(data['user']);if(u['role']!=role){api.token='';throw Exception('This application requires a ${names[role]} account.');}
-    api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);password.clear();setState(()=>user=u);await refreshAll();}
+    api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);TextInput.finishAutofillContext(shouldSave:true);password.clear();setState(()=>user=u);await refreshAll();}
   Future<void> signInWithEmailCode() async {
     final address=email.text.trim();
     if(address.isEmpty||!address.contains('@'))throw Exception('Enter your registered customer email.');
@@ -224,7 +225,7 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
     final u=obj(data['user']);
     if(u['role']!='customer'||s(data['access_token']).isEmpty||s(data['refresh_token']).isEmpty)throw Exception('Customer authentication failed.');
     if(!mounted)return;
-    api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);password.clear();
+    api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);TextInput.finishAutofillContext(shouldSave:true);password.clear();
     setState(()=>user=u);await refreshAll();
   }
   Future<void> signOut() async {api.sessionGeneration++;autoGps=false;activityTimer?.cancel();try{await disablePush();}catch(_){try{if(Firebase.apps.isNotEmpty)await FirebaseMessaging.instance.deleteToken();}catch(_){}toast('Could not confirm push removal; generic notifications may persist until expiry.');pushToken=null;}try{await api.call('/api/auth/logout',method:'POST',data:{'refresh_token':api.refresh});}catch(_){} api.token='';api.refresh='';setState((){user={};tab=0;cart=[];orders=[];products=[];stores=[];inventory=[];dashboard={};applications=[];offers=[];earnings=[];notes=[];pendingCheckout=null;idem=null;located=false;address='';search.clear();});}
@@ -348,7 +349,7 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
     TextButton(onPressed:busy||phonePending?null:(){resetPhone();setState(()=>emailMode=true);},child:const Text('Use email and password instead')),
   ]))));
 
-  Widget login()=>Scaffold(body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[const Icon(Icons.local_mall_rounded,color:ink,size:70),const SizedBox(height:18),Text(register?'Create your account':'Welcome to DealBasket',textAlign:TextAlign.center,style:const TextStyle(fontSize:28,fontWeight:FontWeight.w900,color:ink)),const SizedBox(height:8),Text(health['status']=='healthy'?'Connected to existing DealBasket API':message.isEmpty?'Checking connection…':message,textAlign:TextAlign.center),const SizedBox(height:30),if(register)TextField(controller:name,decoration:const InputDecoration(labelText:'Full name')),const SizedBox(height:8),TextField(controller:email,keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Email')),const SizedBox(height:8),TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'Password')),const SizedBox(height:16),FilledButton(onPressed:busy?null:()=>run(signIn),child:Text(register?'Create account':'Sign in')),if(role=='customer'&&!register)TextButton(onPressed:busy?null:()=>run(signInWithEmailCode),child:const Text('Sign in with email code')),if(role=='customer')TextButton(onPressed:()=>setState(()=>register=!register),child:Text(register?'Already registered? Sign in':'Create customer account')),if(role=='vendor'||role=='delivery')TextButton(onPressed:busy?null:()=>run(apply),child:const Text('Apply as partner')),if(const String.fromEnvironment('DB_TEST_PHONE')!='')TextButton(onPressed:()=>setState(()=>emailMode=false),child:const Text('Use mobile number instead')),TextButton(onPressed:ping,child:const Text('Check connection')),if(busy)const LinearProgressIndicator()])))));
+  Widget login()=>Scaffold(body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[const Icon(Icons.local_mall_rounded,color:ink,size:70),const SizedBox(height:18),Text(register?'Create your account':'Welcome to DealBasket',textAlign:TextAlign.center,style:const TextStyle(fontSize:28,fontWeight:FontWeight.w900,color:ink)),const SizedBox(height:8),Text(health['status']=='healthy'?'Connected to existing DealBasket API':message.isEmpty?'Checking connection…':message,textAlign:TextAlign.center),const SizedBox(height:30),if(register)TextField(controller:name,decoration:const InputDecoration(labelText:'Full name')),const SizedBox(height:8),AutofillGroup(onDisposeAction:AutofillContextAction.cancel,child:Column(children:[TextField(controller:email,autofillHints:const [AutofillHints.username],keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Email')),const SizedBox(height:8),TextField(controller:password,autofillHints:const [AutofillHints.password],obscureText:true,decoration:const InputDecoration(labelText:'Password'))])),const SizedBox(height:16),FilledButton(onPressed:busy?null:()=>run(signIn),child:Text(register?'Create account':'Sign in')),if(role=='customer'&&!register)TextButton(onPressed:busy?null:()=>run(signInWithEmailCode),child:const Text('Sign in with email code')),if(role=='customer')TextButton(onPressed:()=>setState(()=>register=!register),child:Text(register?'Already registered? Sign in':'Create customer account')),if(role=='vendor'||role=='delivery')TextButton(onPressed:busy?null:()=>run(apply),child:const Text('Apply as partner')),if(const String.fromEnvironment('DB_TEST_PHONE')!='')TextButton(onPressed:()=>setState(()=>emailMode=false),child:const Text('Use mobile number instead')),TextButton(onPressed:ping,child:const Text('Check connection')),if(busy)const LinearProgressIndicator()])))));
   Future<void> apply() async {final p=await position();String store='',addr='',place='';if(role=='vendor'){store=await prompt('Registered shop name')??'';addr=await prompt('Shop address')??'';place=await prompt('Verified Google Place ID')??'';if(!await confirm('Authorization','Confirm you are authorized by this retailer to apply.'))return;}
     if(name.text.isEmpty){name.text=await prompt('Full legal name')??'';}
     final r=await api.call('/api/platform/apply',method:'POST',data:{'kind':role,'name':name.text,'email':email.text.trim(),'password':password.text,'lat':p.latitude,'lon':p.longitude,'store_name':store,'address':addr,'place_id':place,'authorized':role=='vendor','shop_group':'general','radius':5,'fee':0,'minimum':0});toast('Application submitted: ${s(obj(r)['id'])}. Await admin verification.');}

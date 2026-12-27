@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: dealbasket
       POSTGRES_PASSWORD: ${DB_QA_PASSWORD:?temporary QA secret required}
     healthcheck:
-      test: ["CMD-SHELL","pg_isready -U dealbasket -d dealbasket_qa"]
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -p 5432 -U dealbasket -d dealbasket_qa"]
       interval: 3s
       timeout: 3s
       retries: 40

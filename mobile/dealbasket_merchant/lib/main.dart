@@ -3,13 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'owner_tools.dart' as legacy;
 
 const storeApp = false;
 const appName = storeApp ? 'DealBasket Store' : 'DealBasket Merchant';
-const base = String.fromEnvironment('DB_API', defaultValue: kReleaseMode ? '' : 'http://10.0.2.2:8022');
+const base = String.fromEnvironment('DB_API', defaultValue: kReleaseMode ? '' : 'http://10.0.2.2:8011');
 String money(num value) => '₹${(value / 100).toStringAsFixed(2)}';
 String enc(Object? value) => Uri.encodeComponent('$value');
 typedef J = Map<String, dynamic>;
@@ -26,7 +27,7 @@ class DealBasketApp extends StatelessWidget {
     home:const Workspace());
 }
 class Api {
-  String token='';
+  String token='', refreshToken='';
   Future<dynamic> call(String path,{String method='GET',J? body}) async {
     final uri=Uri.parse('$base$path');
     if(uri.host.isEmpty || (uri.scheme!='https' && (kReleaseMode || uri.scheme!='http' || !['10.0.2.2','127.0.0.1','localhost'].contains(uri.host)))) {
@@ -73,7 +74,9 @@ class _WorkspaceState extends State<Workspace> {
     final account=obj(data['user']);
     if(account['role']!=(storeApp?'store':'vendor'))throw Exception('Use the account for this application.');
     api.token=data['access_token'] as String;
+    api.refreshToken=storeApp?'':(data['refresh_token'] as String? ?? '');
     if(!mounted)return;
+    TextInput.finishAutofillContext(shouldSave:true);
     setState((){user=account;tab=0;password.clear();});
     await refresh();
   }
@@ -92,7 +95,8 @@ class _WorkspaceState extends State<Workspace> {
   }
   Future<void> signOut() async {
     if(storeApp){try{await api.call('/api/v21/store/logout',method:'POST');}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Server logout not confirmed; session expires automatically.')));}}
-    api.token='';if(mounted)setState((){user=null;branches=[];orders=[];inventory={};tab=0;});
+    if(!storeApp && api.refreshToken.isNotEmpty){try{await api.call('/api/auth/logout',method:'POST',body:{'refresh_token':api.refreshToken});}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Server logout not confirmed.')));}}
+    api.refreshToken='';api.token='';if(mounted)setState((){user=null;branches=[];orders=[];inventory={};tab=0;});
   }
   Future<void> addStaff(J branch) async {
     final name=TextEditingController(),mail=TextEditingController(),pw=TextEditingController();
@@ -157,6 +161,6 @@ class _WorkspaceState extends State<Workspace> {
   Widget orderView()=>ListView(padding:const EdgeInsets.all(20),children:[heading('Order preparation','Only orders for your assigned branch.'),if(orders.isEmpty)const Text('No orders to prepare.'),...orders.map((o){final next=nextStatus('${o['status']}');return card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${o['id']}',style:const TextStyle(fontWeight:FontWeight.bold)),Text('${o['status']}'),const Divider(),...rows(o['items']).map((i)=>Text('${i['quantity']} × ${i['name']} · ${i['pack']}')),if(next!=null)FilledButton(onPressed:busy?null:()=>run(()async{await api.call('$storePath/orders/${enc(o['id'])}/status',method:'POST',body:{'status':next});await refresh();}),child:Text('Mark $next'))]));})]);
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text(appName),actions:user==null?[]:[IconButton(onPressed:busy?null:()=>run(refresh),tooltip:'Refresh',icon:const Icon(Icons.refresh)),IconButton(onPressed:busy?null:()=>run(signOut),tooltip:'Sign out',icon:const Icon(Icons.logout))]),
-    body:SafeArea(child:Column(children:[if(busy)const LinearProgressIndicator(),if(failure!=null)Material(color:Theme.of(context).colorScheme.errorContainer,child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[const Icon(Icons.error_outline),const SizedBox(width:8),Expanded(child:Text(failure!))]))),Expanded(child:user==null?Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Icon(storeApp?Icons.storefront_outlined:Icons.business_center_outlined,size:70,color:Theme.of(context).colorScheme.primary),const SizedBox(height:20),heading(storeApp?'Branch workspace':'Business workspace',storeApp?'Sign in with the operator account created by your merchant.':'Sign in with your approved merchant business account.'),TextField(controller:email,keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Email',border:OutlineInputBorder())),const SizedBox(height:14),TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'Password',border:OutlineInputBorder())),const SizedBox(height:20),FilledButton(onPressed:busy?null:()=>run(signIn),child:const Text('Sign in')),TextButton(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const legacy.DealApp())),child:const Text('Merchant onboarding and account tools'))])))):storeApp?(tab==0?inventoryView():orderView()):merchantView())])),
+    body:SafeArea(child:Column(children:[if(busy)const LinearProgressIndicator(),if(failure!=null)Material(color:Theme.of(context).colorScheme.errorContainer,child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[const Icon(Icons.error_outline),const SizedBox(width:8),Expanded(child:Text(failure!))]))),Expanded(child:user==null?Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Icon(storeApp?Icons.storefront_outlined:Icons.business_center_outlined,size:70,color:Theme.of(context).colorScheme.primary),const SizedBox(height:20),heading(storeApp?'Branch workspace':'Business workspace',storeApp?'Sign in with the operator account created by your merchant.':'Sign in with your approved merchant business account.'),AutofillGroup(onDisposeAction:AutofillContextAction.cancel,child:Column(children:[TextField(controller:email,autofillHints:const [AutofillHints.username],keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Email',border:OutlineInputBorder())),const SizedBox(height:14),TextField(controller:password,autofillHints:const [AutofillHints.password],obscureText:true,decoration:const InputDecoration(labelText:'Password',border:OutlineInputBorder()))])),const SizedBox(height:20),FilledButton(onPressed:busy?null:()=>run(signIn),child:const Text('Sign in')),TextButton(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const legacy.DealApp())),child:const Text('Merchant onboarding and account tools'))])))):storeApp?(tab==0?inventoryView():orderView()):merchantView())])),
     bottomNavigationBar:user!=null&&storeApp?NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const [NavigationDestination(icon:Icon(Icons.inventory_2_outlined),label:'Inventory'),NavigationDestination(icon:Icon(Icons.receipt_long_outlined),label:'Orders')]):null);
 }

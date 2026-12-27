@@ -248,6 +248,7 @@ def earning(oid:str,b:Earning,u=Depends(role("admin"))):
     with db(True) as c:
         o=one(c,"SELECT o.*,ml.cash_verified_at FROM orders o JOIN merchant_ledger ml ON ml.order_id=o.id WHERE o.id=?",(oid,))
         if not o or o["status"]!="DELIVERED" or not o["rider_id"] or not o["cash_verified_at"]:error(409,"Delivered and reconciled order required.")
+        if one(c,"SELECT order_id FROM return_requests WHERE order_id=? AND status<>'REJECTED'",(oid,)):error(409,"Resolve the return before rider payout recording.")
         if one(c,"SELECT order_id FROM v15_rider_earnings WHERE order_id=? OR reference=?",(oid,b.external_reference.strip())):error(409,"Payout already recorded.")
         c.execute("INSERT INTO v15_rider_earnings VALUES(?,?,?,?,?)",(oid,o["rider_id"],b.amount_paise,b.external_reference.strip(),now()));audit(c,u["id"],"rider_external_payout_record",oid)
     return {"recorded":True,"transferred_by_app":False}
