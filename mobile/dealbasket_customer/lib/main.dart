@@ -12,7 +12,7 @@ import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:geolocator/geolocator.dart';
 
 const role = String.fromEnvironment('DB_ROLE', defaultValue: 'customer');
-const base = String.fromEnvironment('DB_API', defaultValue: kReleaseMode ? '' : 'http://10.0.2.2:8011');
+const base = String.fromEnvironment('DB_API', defaultValue: 'https://dealbasket-v26-api.onrender.com');
 const names = {'customer':'DealBasket','vendor':'DealBasket Merchant','delivery':'DealBasket Delivery Partner','admin':'DealBasket Admin'};
 const ink = Color(0xff125a34), mint = Color(0xffe0f3e9);
 typedef J = Map<String,dynamic>;

@@ -8,7 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 const storeApp = true;
 const appName = storeApp ? 'DealBasket Store' : 'DealBasket Merchant';
-const base = String.fromEnvironment('DB_API', defaultValue: kReleaseMode ? '' : 'http://10.0.2.2:8011');
+const base = String.fromEnvironment('DB_API', defaultValue: 'https://dealbasket-v26-api.onrender.com');
 String money(num value) => '₹${(value / 100).toStringAsFixed(2)}';
 String enc(Object? value) => Uri.encodeComponent('$value');
 typedef J = Map<String, dynamic>;
