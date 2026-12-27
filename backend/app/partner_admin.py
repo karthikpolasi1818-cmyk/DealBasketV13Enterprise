@@ -59,6 +59,11 @@ def upsert_catalog(store,rows,owner_id=None,snapshot=False,conn=None):
             cat=one(c,"SELECT id FROM categories WHERE name=?",(category,))["id"]
             pid="sku"+hashlib.sha256((store+"\0"+sku).encode()).hexdigest()[:30]
             lid="listing"+pid
+            # A retailer can reuse a SKU for a different pack. Drop its verified link
+            # atomically when the identity changes; an admin must verify the new item.
+            prior=one(c,"SELECT name,brand,pack FROM products WHERE id=?",(pid,))
+            if prior and (prior["name"],prior["brand"],prior["pack"])!=(name,brand,pack):
+                c.execute("DELETE FROM v26_catalogue_links WHERE product_id=?",(pid,))
             c.execute("INSERT INTO products(id,category_id,name,brand,pack,description) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET category_id=excluded.category_id,name=excluded.name,brand=excluded.brand,pack=excluded.pack,description=excluded.description",(pid,cat,name,brand,pack,row.get("description") or name))
             c.execute("INSERT INTO partner_products VALUES(?,?,?,?) ON CONFLICT(store_id,sku) DO UPDATE SET image_url=excluded.image_url",(store,sku,pid,url))
             c.execute("INSERT INTO listings(id,store_id,product_id,mrp,price,stock,offer_start,offer_end,visible,offer_kind,pack_units) VALUES(?,?,?,?,?,?,?,?,1,'PERCENTAGE',1) ON CONFLICT(id) DO UPDATE SET mrp=excluded.mrp,price=excluded.price,stock=excluded.stock,offer_start=excluded.offer_start,offer_end=excluded.offer_end,visible=1",(lid,store,pid,mrp,price,stock,begin,end))

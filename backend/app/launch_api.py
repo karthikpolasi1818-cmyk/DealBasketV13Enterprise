@@ -157,6 +157,7 @@ def verify_cash(oid:str,b:CashRecord,u=Depends(role("admin"))):
         r=one(c,"SELECT ml.*,o.status,o.total,cc.amount FROM merchant_ledger ml JOIN orders o ON o.id=ml.order_id LEFT JOIN cod_collections cc ON cc.order_id=o.id WHERE ml.order_id=?",(oid,))
         if not r or r["status"]!="DELIVERED" or r["amount"] is None or b.amount!=r["amount"] or b.amount!=r["total"]:error(409,"Delivered COD order and exact reconciled amount required.")
         if r["cash_verified_at"]:error(409,"Cash already reconciled.")
+        if one(c,"SELECT order_id FROM merchant_ledger WHERE cash_reference=?",(b.reference.strip(),)):error(409,"Cash reference already recorded; use a unique order-level reference.")
         c.execute("UPDATE merchant_ledger SET cash_verified_at=?,cash_reference=? WHERE order_id=?",(now(),b.reference.strip(),oid));audit(c,u["id"],"merchant_cash_reconciled",oid)
     return {"ok":True}
 class PayoutRecord(BaseModel):
@@ -170,6 +171,7 @@ def record_payout(oid:str,b:PayoutRecord,u=Depends(role("admin"))):
     with db(True) as c:
         r=one(c,"SELECT ml.*,o.status,rr.status return_status FROM merchant_ledger ml JOIN orders o ON o.id=ml.order_id LEFT JOIN return_requests rr ON rr.order_id=o.id WHERE ml.order_id=?",(oid,))
         if not r or r["status"]!="DELIVERED" or not r["cash_verified_at"] or r["payout_at"] or b.amount!=r["merchant_due"] or (r["return_status"] and r["return_status"]!="REJECTED"):error(409,"Reconciled delivered order without unresolved return and exact payout required.")
+        if one(c,"SELECT order_id FROM merchant_ledger WHERE payout_reference=?",(b.reference.strip(),)):error(409,"Payout reference already recorded; use a unique order-level reference.")
         c.execute("UPDATE merchant_ledger SET payout_at=?,payout_reference=? WHERE order_id=?",(now(),b.reference.strip(),oid));audit(c,u["id"],"merchant_payout_recorded",oid)
     return {"ok":True,"transferred_by_app":False}
 

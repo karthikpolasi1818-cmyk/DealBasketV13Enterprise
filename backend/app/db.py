@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS pos_credentials(store_id TEXT PRIMARY KEY REFERENCES 
 CREATE TABLE IF NOT EXISTS merchant_terms(store_id TEXT PRIMARY KEY REFERENCES stores(id),agreement_ref TEXT NOT NULL,commission_bps INTEGER NOT NULL CHECK(commission_bps BETWEEN 0 AND 10000),proposal_version INTEGER NOT NULL,accepted INTEGER NOT NULL DEFAULT 0,proposed_by TEXT NOT NULL,accepted_at INTEGER);
 CREATE TABLE IF NOT EXISTS merchant_ledger(order_id TEXT PRIMARY KEY REFERENCES orders(id),store_id TEXT NOT NULL REFERENCES stores(id),agreement_ref TEXT NOT NULL,commission_bps INTEGER NOT NULL,merchandise INTEGER NOT NULL,commission INTEGER NOT NULL,merchant_due INTEGER NOT NULL,delivery_fee INTEGER NOT NULL,cash_verified_at INTEGER,cash_reference TEXT,payout_at INTEGER,payout_reference TEXT);
 CREATE TABLE IF NOT EXISTS launch_order_meta(order_id TEXT PRIMARY KEY REFERENCES orders(id),eta_minutes INTEGER NOT NULL,quoted_at INTEGER NOT NULL);
+
+CREATE TABLE IF NOT EXISTS v26_catalogue(gtin TEXT PRIMARY KEY, name TEXT NOT NULL, brand TEXT NOT NULL, pack TEXT NOT NULL, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS v26_catalogue_links(product_id TEXT PRIMARY KEY REFERENCES products(id), gtin TEXT NOT NULL REFERENCES v26_catalogue(gtin));
+CREATE INDEX IF NOT EXISTS idx_v26_catalogue_links_gtin ON v26_catalogue_links(gtin);
 CREATE INDEX IF NOT EXISTS idx_stores_coords ON stores(lat,lon);
 CREATE INDEX IF NOT EXISTS idx_listings_product ON listings(product_id);
 CREATE INDEX IF NOT EXISTS idx_listing_offer ON listings(store_id,offer_end,visible);
@@ -75,10 +79,10 @@ def distance(a,b,c,d):
     v=math.sin((c-a)/2)**2+math.cos(a)*math.cos(c)*math.sin((d-b)/2)**2
     return 6371*2*math.asin(math.sqrt(min(1,max(0,v))))
 @contextmanager
-def db(write=False):
+def db(write=False, *, startup=False):
     if POSTGRES:
         from .postgres import connect,Adapter
-        raw=connect(DATABASE_URL)
+        raw=connect(DATABASE_URL, startup=startup)
         try:
             c=Adapter(raw)
             if write:c.lock()
@@ -109,7 +113,7 @@ def many(c,sql,params=()): return [dict(r) for r in c.execute(sql,params)]
 def audit(c,user,action,target): c.execute("INSERT INTO audit(user_id,action,target,created) VALUES(?,?,?,?)",(user,action,target,now()))
 def history(c,oid,status,actor): c.execute("INSERT INTO order_history(order_id,status,created,actor) VALUES(?,?,?,?)",(oid,status,now(),actor))
 def init():
-    with db(write=POSTGRES) as c:
+    with db(write=POSTGRES, startup=True) as c:
         if not POSTGRES:c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
         if POSTGRES:c.spatial()

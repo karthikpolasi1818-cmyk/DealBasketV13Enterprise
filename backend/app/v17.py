@@ -125,6 +125,9 @@ def heartbeat(b:Heartbeat,u=Depends(role("delivery"))):
         for o in orders:
             c.execute("INSERT INTO tracking VALUES(?,?,?,?) ON CONFLICT(order_id) DO UPDATE SET lat=excluded.lat,lon=excluded.lon,updated=excluded.updated",(o["id"],b.lat,b.lon,now()))
             c.execute("INSERT INTO tracking_sources VALUES(?,'GPS_REPORTED') ON CONFLICT(order_id) DO UPDATE SET source=excluded.source",(o["id"],))
+        from .v26 import dispatch_waiting
+        if state and state["available"]:
+            dispatch_waiting(c)
         return {"updated_orders":len(orders),"available":bool(state and state["available"])}
 
 class Device(BaseModel):

@@ -12,7 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:geolocator/geolocator.dart';
 
 const role = String.fromEnvironment('DB_ROLE', defaultValue: 'vendor');
-const base = String.fromEnvironment('DB_API', defaultValue: kReleaseMode ? '' : 'http://10.0.2.2:8022');
+const base = String.fromEnvironment('DB_API', defaultValue: kReleaseMode ? '' : 'http://10.0.2.2:8011');
 const names = {'customer':'DealBasket','vendor':'DealBasket Merchant','delivery':'DealBasket Rider','admin':'DealBasket Admin'};
 const ink = Color(0xff123b36), mint = Color(0xffe0f3e9);
 typedef J = Map<String,dynamic>;
