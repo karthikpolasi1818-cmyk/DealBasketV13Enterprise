@@ -1,5 +1,6 @@
 import 'settlement_screen.dart';
 import 'dart:convert';
+import 'session_vault.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -26,23 +27,63 @@ class DealBasketApp extends StatelessWidget {
     theme:ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:storeApp?const Color(0xff0b7285):const Color(0xff255d42)),scaffoldBackgroundColor:const Color(0xfff5f7f5)),
     home:const Workspace());
 }
+class ApiError implements Exception {
+  final int status; final String detail;
+  ApiError(this.status,this.detail);
+  @override String toString()=>detail;
+}
 class Api {
   String token='', refreshToken='';
+  final vault=SessionVault(base,storeApp?'store':'vendor');
+  bool rememberSession=false;
+  Future<void> saveSession() async {
+    if(!rememberSession)return;
+    try{await vault.save(storeApp?token:refreshToken);}
+    catch(_){rememberSession=false;try{await vault.clear();}catch(_){}}
+  }
+  Future<void>? refreshing;
+  int generation=0;
   Future<dynamic> call(String path,{String method='GET',J? body}) async {
+    final previous=token, stamp=generation;
+    try{return await rawCall(path,method:method,body:body);}
+    on ApiError catch(e){
+      if(storeApp||e.status!=401||previous.isEmpty||refreshToken.isEmpty||path.startsWith('/api/auth/'))rethrow;
+      if(token==previous){
+        final pending=refreshing;
+        if(pending!=null){await pending;}
+        else{
+          final old=refreshToken;
+          final work=()async{
+            final data=obj(await rawCall('/api/auth/refresh',method:'POST',body:{'refresh_token':old}));
+            if(generation!=stamp||refreshToken!=old||token!=previous)throw Exception('Session changed.');
+            if(obj(data['user'])['role']!='vendor')throw Exception('Wrong account role.');
+            token=data['access_token'] as String;refreshToken=data['refresh_token'] as String;
+            await saveSession();
+          }();
+          refreshing=work;
+          try{await work;}finally{refreshing=null;}
+        }
+      }
+      if(generation!=stamp||token.isEmpty)throw Exception('Sign in again.');
+      return rawCall(path,method:method,body:body);
+    }
+  }
+  Future<dynamic> rawCall(String path,{String method='GET',J? body}) async {
     final uri=Uri.parse('$base$path');
     if(uri.host.isEmpty || (uri.scheme!='https' && (kReleaseMode || uri.scheme!='http' || !['10.0.2.2','127.0.0.1','localhost'].contains(uri.host)))) {
       throw Exception('Configure a secure API endpoint before connecting.');
     }
     final client=HttpClient()..connectionTimeout=const Duration(seconds:15);
     try {
-      final req=await client.openUrl(method,uri);
+      final req=await client.openUrl(method,uri).timeout(const Duration(seconds:15));
+      req.followRedirects=false;
       req.headers.contentType=ContentType.json;
       if(token.isNotEmpty) req.headers.set(HttpHeaders.authorizationHeader,'Bearer $token');
       if(body!=null) req.write(jsonEncode(body));
       final res=await req.close().timeout(const Duration(seconds:30));
       final text=await utf8.decoder.bind(res).join().timeout(const Duration(seconds:30));
       final data=jsonDecode(text);
-      if(res.statusCode>=400) throw Exception(data is Map && data['detail'] is String ? data['detail'] : 'Request rejected (${res.statusCode})');
+      if(res.statusCode<200||res.statusCode>=300) throw ApiError(res.statusCode,data is Map && data['detail'] is String ? data['detail'] : 'Request rejected (${res.statusCode})');
       return data;
     } finally {client.close(force:true);}
   }
@@ -58,7 +99,37 @@ class _WorkspaceState extends State<Workspace> {
   J inventory={};
   List<J> branches=[],orders=[];
   int tab=0;
-  bool busy=false;
+  bool busy=false,remember=false;
+  @override void initState(){super.initState();restoreSession();}
+  Future<void> restoreSession() async {
+    if(!api.vault.enabled)return;
+    setState(()=>busy=true);
+    try{
+      final saved=await api.vault.take();
+      if(saved==null||saved.isEmpty||!mounted)return;
+      J account;
+      if(storeApp){
+        api.token=saved;
+        account=obj(await api.rawCall('/api/v21/store/me'));
+        if(account['id']==null||account['store_id']==null)throw Exception('Invalid store session');
+        account['role']='store';
+      }else{
+        final data=obj(await api.rawCall('/api/auth/refresh',method:'POST',body:{'refresh_token':saved}));
+        account=obj(data['user']);
+        if(account['role']!='vendor')throw Exception('Wrong role');
+        api.token=data['access_token'] as String;api.refreshToken=data['refresh_token'] as String;
+      }
+      if(!mounted)return;
+      api.generation++;api.rememberSession=true;remember=true;await api.saveSession();
+      if(!mounted)return;
+      setState(()=>user=account);
+      try{await refresh();}catch(_){if(mounted)setState(()=>failure='Signed in. Refresh to load account data.');}
+    }catch(_){
+      api.token='';api.refreshToken='';api.rememberSession=false;
+      try{await api.vault.clear();}catch(_){}
+      if(mounted)setState(()=>failure='Saved session unavailable. Please sign in again.');
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
   String? failure;
   String get sid=>enc(user?['store_id']);
   String get storePath=>'/api/v21/store/$sid';
@@ -75,6 +146,10 @@ class _WorkspaceState extends State<Workspace> {
     if(account['role']!=(storeApp?'store':'vendor'))throw Exception('Use the account for this application.');
     api.token=data['access_token'] as String;
     api.refreshToken=storeApp?'':(data['refresh_token'] as String? ?? '');
+    api.generation++;api.rememberSession=remember&&api.vault.enabled;
+    if(api.rememberSession){await api.saveSession();}
+    else{try{await api.vault.clear();}catch(_){}}
+    if(remember&&!api.rememberSession&&mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Secure session storage unavailable; sign in again next time.')));}
     if(!mounted)return;
     TextInput.finishAutofillContext(shouldSave:true);
     setState((){user=account;tab=0;password.clear();});
@@ -94,6 +169,7 @@ class _WorkspaceState extends State<Workspace> {
     return await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),content:Text(detail),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm'))]))??false;
   }
   Future<void> signOut() async {
+    api.generation++;api.rememberSession=false;remember=false;try{await api.vault.clear();}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Saved session removal failed; server logout will still be attempted.')));}
     if(storeApp){try{await api.call('/api/v21/store/logout',method:'POST');}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Server logout not confirmed; session expires automatically.')));}}
     if(!storeApp && api.refreshToken.isNotEmpty){try{await api.call('/api/auth/logout',method:'POST',body:{'refresh_token':api.refreshToken});}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Server logout not confirmed.')));}}
     api.refreshToken='';api.token='';if(mounted)setState((){user=null;branches=[];orders=[];inventory={};tab=0;});
@@ -158,9 +234,9 @@ class _WorkspaceState extends State<Workspace> {
     card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Excel inventory',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const SizedBox(height:8),const Text('Reconcile allocated stock, preview the workbook and publish a complete snapshot for this branch.'),const SizedBox(height:12),Wrap(spacing:10,children:[FilledButton.icon(onPressed:busy?null:()=>run(upload),icon:const Icon(Icons.upload_file),label:const Text('Upload Excel')),OutlinedButton(onPressed:busy?null:()=>run(()async{if(!await launchUrl(Uri.parse('$base/api/launch/inventory-template.xlsx'),mode:LaunchMode.externalApplication))throw Exception('Unable to open template.');}),child:const Text('Template'))])])),
     ...rows(inventory['products']??[]).map((p)=>card(ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.inventory_2_outlined),title:Text('${p['name']}'),subtitle:Text('${p['sku']} · ${p['pack']} · ${p['visible']==1?'Visible':'Hidden'}'),trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[Text(money(p['price'] as num)),Text('${p['stock']} units')]))))
   ]);
-  Widget orderView()=>ListView(padding:const EdgeInsets.all(20),children:[heading('Order preparation','Only orders for your assigned branch.'),if(orders.isEmpty)const Text('No orders to prepare.'),...orders.map((o){final next=nextStatus('${o['status']}');return card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${o['id']}',style:const TextStyle(fontWeight:FontWeight.bold)),Text('${o['status']}'),const Divider(),...rows(o['items']).map((i)=>Text('${i['quantity']} × ${i['name']} · ${i['pack']}')),if(next!=null)FilledButton(onPressed:busy?null:()=>run(()async{await api.call('$storePath/orders/${enc(o['id'])}/status',method:'POST',body:{'status':next});await refresh();}),child:Text('Mark $next'))]));})]);
+  Widget orderView()=>ListView(padding:const EdgeInsets.all(20),children:[heading('Order preparation','Only orders for your assigned branch. Refresh to check for new orders.'),if(orders.isEmpty)const Text('No orders to prepare right now. Orders appear after an eligible customer checkout.'),...orders.map((o){final next=nextStatus('${o['status']}');return card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${o['id']}',style:const TextStyle(fontWeight:FontWeight.bold)),Text('${o['status']}'),const Divider(),...rows(o['items']).map((i)=>Text('${i['quantity']} × ${i['name']} · ${i['pack']}')),if(next!=null)FilledButton(onPressed:busy?null:()=>run(()async{await api.call('$storePath/orders/${enc(o['id'])}/status',method:'POST',body:{'status':next});await refresh();}),child:Text('Mark $next'))]));})]);
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text(appName),actions:user==null?[]:[IconButton(onPressed:busy?null:()=>run(refresh),tooltip:'Refresh',icon:const Icon(Icons.refresh)),IconButton(onPressed:busy?null:()=>run(signOut),tooltip:'Sign out',icon:const Icon(Icons.logout))]),
-    body:SafeArea(child:Column(children:[if(busy)const LinearProgressIndicator(),if(failure!=null)Material(color:Theme.of(context).colorScheme.errorContainer,child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[const Icon(Icons.error_outline),const SizedBox(width:8),Expanded(child:Text(failure!))]))),Expanded(child:user==null?Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Icon(storeApp?Icons.storefront_outlined:Icons.business_center_outlined,size:70,color:Theme.of(context).colorScheme.primary),const SizedBox(height:20),heading(storeApp?'Branch workspace':'Business workspace',storeApp?'Sign in with the operator account created by your merchant.':'Sign in with your approved merchant business account.'),AutofillGroup(onDisposeAction:AutofillContextAction.cancel,child:Column(children:[TextField(controller:email,autofillHints:const [AutofillHints.username],keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Email',border:OutlineInputBorder())),const SizedBox(height:14),TextField(controller:password,autofillHints:const [AutofillHints.password],obscureText:true,decoration:const InputDecoration(labelText:'Password',border:OutlineInputBorder()))])),const SizedBox(height:20),FilledButton(onPressed:busy?null:()=>run(signIn),child:const Text('Sign in')),TextButton(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const legacy.DealApp())),child:const Text('Merchant onboarding and account tools'))])))):storeApp?(tab==0?inventoryView():orderView()):merchantView())])),
+    body:SafeArea(child:Column(children:[if(busy)const LinearProgressIndicator(),if(failure!=null)Material(color:Theme.of(context).colorScheme.errorContainer,child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[const Icon(Icons.error_outline),const SizedBox(width:8),Expanded(child:Text(failure!))]))),Expanded(child:user==null?Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Icon(storeApp?Icons.storefront_outlined:Icons.business_center_outlined,size:70,color:Theme.of(context).colorScheme.primary),const SizedBox(height:20),heading(storeApp?'Branch workspace':'Business workspace',storeApp?'Sign in with the operator account created by your merchant.':'Sign in with your approved merchant business account.'),AutofillGroup(onDisposeAction:AutofillContextAction.cancel,child:Column(children:[TextField(controller:email,autofillHints:const [AutofillHints.username],keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Email',border:OutlineInputBorder())),const SizedBox(height:14),TextField(controller:password,autofillHints:const [AutofillHints.password],obscureText:true,decoration:const InputDecoration(labelText:'Password',border:OutlineInputBorder()))])),const SizedBox(height:20),if(api.vault.enabled)CheckboxListTile(value:remember,onChanged:busy?null:(v)=>setState(()=>remember=v??false),title:const Text('Keep me signed in on this private device'),controlAffinity:ListTileControlAffinity.leading),FilledButton(onPressed:busy?null:()=>run(signIn),child:const Text('Sign in')),TextButton(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const legacy.DealApp())),child:const Text('Merchant onboarding and account tools'))])))):storeApp?(tab==0?inventoryView():orderView()):merchantView())])),
     bottomNavigationBar:user!=null&&storeApp?NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const [NavigationDestination(icon:Icon(Icons.inventory_2_outlined),label:'Inventory'),NavigationDestination(icon:Icon(Icons.receipt_long_outlined),label:'Orders')]):null);
 }

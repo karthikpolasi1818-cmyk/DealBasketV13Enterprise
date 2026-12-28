@@ -2,6 +2,7 @@ import 'settlement_screen.dart';
 // DEALBASKET_V17_MOBILE
 import 'dart:async';
 import 'dart:convert';
+import 'session_vault.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'dart:io';
@@ -25,6 +26,14 @@ String enc(dynamic x) => Uri.encodeComponent(s(x));
 class ApiError implements Exception { final int status; final String detail; ApiError(this.status,this.detail); @override String toString()=>detail; }
 class Api {
   String token='', refresh='';
+  final vault=SessionVault(base,role);
+  bool rememberSession=false;
+  Future<void> saveSession() async {
+    if(!rememberSession)return;
+    try { await vault.save(refresh); }
+    catch (_) { rememberSession=false; try{await vault.clear();}catch(_){} }
+  }
+
   int sessionGeneration=0;
   final client=HttpClient()..connectionTimeout=const Duration(seconds:12);
   Future<void>? refreshing;
@@ -40,8 +49,8 @@ class Api {
           final oldRefresh=refresh;
           final work=()async{
             final r=obj(await rawCall('/api/auth/refresh',method:'POST',data:{'refresh_token':oldRefresh}));
-            if(refresh!=oldRefresh||token!=previous)throw Exception('Session changed. Sign in again.');
-            token=s(r['access_token']);refresh=s(r['refresh_token']);
+            if(refresh!=oldRefresh||token!=previous||sessionGeneration!=generation)throw Exception('Session changed. Sign in again.');
+            token=s(r['access_token']);refresh=s(r['refresh_token']);await saveSession();
           }();
           refreshing=work;
           try{await work;}finally{refreshing=null;}
@@ -84,7 +93,37 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
   String? pushToken;
   StreamSubscription<String>? pushRefresh;
   StreamSubscription<RemoteMessage>? foregroundPush;
-  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);ping();}
+  bool remember=false;
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);ping();restoreSession();}
+  Future<void> restoreSession() async {
+    if(!api.vault.enabled)return;
+    setState(()=>busy=true);
+    try {
+      final saved=await api.vault.take();
+      if(saved==null||saved.isEmpty||!mounted)return;
+      final data=obj(await api.rawCall('/api/auth/refresh',method:'POST',data:{'refresh_token':saved}));
+      final account=obj(data['user']);
+      if(account['role']!=role||s(data['access_token']).isEmpty||s(data['refresh_token']).isEmpty)throw Exception('Invalid saved session');
+      if(!mounted)return;
+      api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);
+      api.rememberSession=true;remember=true;await api.saveSession();
+      if(!mounted)return;
+      setState(()=>user=account);
+      try{await refreshAll();}catch(_){toast('Signed in. Refresh to load account data.');}
+    }catch(_){
+      api.token='';api.refresh='';api.rememberSession=false;
+      try{await api.vault.clear();}catch(_){}
+      if(mounted)toast('Saved session unavailable. Please sign in again.');
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> rememberCurrentSession() async {
+    api.rememberSession=remember&&api.vault.enabled;
+    if(api.rememberSession){
+      await api.saveSession();
+      if(!api.rememberSession)toast('Secure session storage unavailable; sign in again next time.');
+    }else{try{await api.vault.clear();}catch(_){toast('Could not clear old saved session.');}}
+  }
+
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed && autoGps){startActivity();}
     else if(state!=AppLifecycleState.resumed){activityTimer?.cancel();}
@@ -212,8 +251,8 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
   String get loc=>'lat=$lat&lon=$lon&radius=$radius';
   Future<void> signIn() async {final data=obj(await api.call('/api/auth/${register?'register':'login'}',method:'POST',data:{'email':email.text.trim(),'password':password.text,if(register)'name':name.text.trim()}));
     final u=obj(data['user']);if(u['role']!=role){api.token='';throw Exception('This application requires a ${names[role]} account.');}
-    api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);TextInput.finishAutofillContext(shouldSave:true);password.clear();setState(()=>user=u);await refreshAll();}
-  Future<void> signOut() async {api.sessionGeneration++;autoGps=false;activityTimer?.cancel();try{await disablePush();}catch(_){try{if(Firebase.apps.isNotEmpty)await FirebaseMessaging.instance.deleteToken();}catch(_){}toast('Could not confirm push removal; generic notifications may persist until expiry.');pushToken=null;}try{await api.call('/api/auth/logout',method:'POST',data:{'refresh_token':api.refresh});}catch(_){} api.token='';api.refresh='';setState((){user={};tab=0;cart=[];orders=[];products=[];stores=[];inventory=[];dashboard={};applications=[];offers=[];earnings=[];notes=[];pendingCheckout=null;idem=null;located=false;address='';search.clear();});}
+    api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);await rememberCurrentSession();TextInput.finishAutofillContext(shouldSave:true);password.clear();setState(()=>user=u);await refreshAll();}
+  Future<void> signOut() async {api.sessionGeneration++;api.rememberSession=false;remember=false;try{await api.vault.clear();}catch(_){toast('Saved session removal failed; server logout will still be attempted.');}autoGps=false;activityTimer?.cancel();try{await disablePush();}catch(_){try{if(Firebase.apps.isNotEmpty)await FirebaseMessaging.instance.deleteToken();}catch(_){}toast('Could not confirm push removal; generic notifications may persist until expiry.');pushToken=null;}try{await api.call('/api/auth/logout',method:'POST',data:{'refresh_token':api.refresh});}catch(_){} api.token='';api.refresh='';setState((){user={};tab=0;cart=[];orders=[];products=[];stores=[];inventory=[];dashboard={};applications=[];offers=[];earnings=[];notes=[];pendingCheckout=null;idem=null;located=false;address='';search.clear();});}
   Future<Position> position() async {if(!await Geolocator.isLocationServiceEnabled())throw Exception('Enable device location.');var permission=await Geolocator.checkPermission();if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever)throw Exception('Grant location permission in Android settings.');return Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,timeLimit:Duration(seconds:20)));}
   Future<void> chooseLocation() async {final a=TextEditingController(text:address), x=TextEditingController(text:located?'$lat':''), y=TextEditingController(text:located?'$lon':'');
     final result=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,ss)=>AlertDialog(title:const Text('Delivery location'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:a,decoration:const InputDecoration(labelText:'Full delivery address')),const SizedBox(height:8),TextField(controller:x,keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:const InputDecoration(labelText:'Latitude')),TextField(controller:y,keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:const InputDecoration(labelText:'Longitude')),TextButton.icon(onPressed:()async{try{final p=await position();x.text='${p.latitude}';y.text='${p.longitude}';}catch(e){toast('$e');}},icon:const Icon(Icons.my_location),label:const Text('Use GPS')),TextButton(onPressed:()async{try{final r=obj(await api.call('/api/location/resolve',method:'POST',data:{'address':a.text}));final results=rows(r['results']);if(results.isEmpty)throw Exception('Address not found');x.text=s(results.first['lat']);y.text=s(results.first['lon']);if(x.text.isEmpty||y.text.isEmpty)throw Exception('Coordinates not returned');}catch(e){toast('$e');}},child:const Text('Find address using Maps'))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm'))])));
@@ -250,7 +289,7 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
   Widget heading(String t)=>Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Text(t,style:const TextStyle(fontSize:22,fontWeight:FontWeight.w800,color:ink)));
   Widget empty(String t)=>Padding(padding:const EdgeInsets.all(24),child:Center(child:Text(t,textAlign:TextAlign.center)));
   Widget panel(Widget w)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:w));
-  Widget login()=>Scaffold(body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[const Icon(Icons.local_mall_rounded,color:ink,size:70),const SizedBox(height:18),Text(names[role]!,textAlign:TextAlign.center,style:const TextStyle(fontSize:32,fontWeight:FontWeight.w900,color:ink)),const SizedBox(height:8),Text(health['status']=='healthy'?'Connected to existing DealBasket API':message.isEmpty?'Checking connection…':message,textAlign:TextAlign.center),const SizedBox(height:30),if(register)TextField(controller:name,decoration:const InputDecoration(labelText:'Full name')),const SizedBox(height:8),AutofillGroup(onDisposeAction:AutofillContextAction.cancel,child:Column(children:[TextField(controller:email,autofillHints:const [AutofillHints.username],keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Email')),const SizedBox(height:8),TextField(controller:password,autofillHints:const [AutofillHints.password],obscureText:true,decoration:const InputDecoration(labelText:'Password'))])),const SizedBox(height:16),FilledButton(onPressed:busy?null:()=>run(signIn),child:Text(register?'Create account':'Sign in')),if(role=='customer')TextButton(onPressed:()=>setState(()=>register=!register),child:Text(register?'Already registered? Sign in':'Create customer account')),if(role=='vendor'||role=='delivery')TextButton(onPressed:busy?null:()=>run(apply),child:const Text('Apply as partner')),TextButton(onPressed:ping,child:const Text('Check connection')),if(busy)const LinearProgressIndicator()])))));
+  Widget login()=>Scaffold(body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[const Icon(Icons.local_mall_rounded,color:ink,size:70),const SizedBox(height:18),Text(names[role]!,textAlign:TextAlign.center,style:const TextStyle(fontSize:32,fontWeight:FontWeight.w900,color:ink)),const SizedBox(height:8),Text(health['status']=='healthy'?'Connected to existing DealBasket API':message.isEmpty?'Checking connection…':message,textAlign:TextAlign.center),const SizedBox(height:30),if(register)TextField(controller:name,decoration:const InputDecoration(labelText:'Full name')),const SizedBox(height:8),AutofillGroup(onDisposeAction:AutofillContextAction.cancel,child:Column(children:[TextField(controller:email,autofillHints:const [AutofillHints.username],keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Email')),const SizedBox(height:8),TextField(controller:password,autofillHints:const [AutofillHints.password],obscureText:true,decoration:const InputDecoration(labelText:'Password'))])),const SizedBox(height:16),if(api.vault.enabled)CheckboxListTile(value:remember,onChanged:busy?null:(v)=>setState(()=>remember=v??false),title:const Text('Keep me signed in on this private device'),controlAffinity:ListTileControlAffinity.leading),FilledButton(onPressed:busy?null:()=>run(signIn),child:Text(register?'Create account':'Sign in')),if(role=='customer')TextButton(onPressed:()=>setState(()=>register=!register),child:Text(register?'Already registered? Sign in':'Create customer account')),if(role=='vendor'||role=='delivery')TextButton(onPressed:busy?null:()=>run(apply),child:const Text('Apply as partner')),TextButton(onPressed:ping,child:const Text('Check connection')),if(busy)const LinearProgressIndicator()])))));
   Future<void> apply() async {final p=await position();String store='',addr='',place='';if(role=='vendor'){store=await prompt('Registered shop name')??'';addr=await prompt('Shop address')??'';place=await prompt('Verified Google Place ID')??'';if(!await confirm('Authorization','Confirm you are authorized by this retailer to apply.'))return;}
     if(name.text.isEmpty){name.text=await prompt('Full legal name')??'';}
     final r=await api.call('/api/platform/apply',method:'POST',data:{'kind':role,'name':name.text,'email':email.text.trim(),'password':password.text,'lat':p.latitude,'lon':p.longitude,'store_name':store,'address':addr,'place_id':place,'authorized':role=='vendor','shop_group':'general','radius':5,'fee':0,'minimum':0});toast('Application submitted: ${s(obj(r)['id'])}. Await admin verification.');}
@@ -337,7 +376,7 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
     toast('Verified catalogue identity saved.');
   }
   Widget adminPage()=>ListView(padding:const EdgeInsets.all(14),children:[heading('Admin operations hub'),action('Verify product barcode',verifyCatalogue,icon:Icons.qr_code),action('Commercial analytics',()async{await showJson('Commercial analytics',await api.call('/api/v26/admin/analytics'));},icon:Icons.analytics),action('Test settlements',() async {await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SettlementScreen(isAdmin:true,request:(path,{method='GET',body})=>api.call(path,method:method,data:body))));},icon:Icons.account_balance_wallet),action('Refresh all data',refreshAll,icon:Icons.refresh),action('Add approved branch',createBranch21,icon:Icons.add_business),Wrap(spacing:8,runSpacing:8,children:dashboard.entries.map((e)=>SizedBox(width:165,child:panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(e.key.replaceAll('_',' ')),Text(e.key.endsWith('paise')?money(e.value):s(e.value),style:const TextStyle(fontSize:21,fontWeight:FontWeight.bold))])))).toList()),heading('Operations queue'),Wrap(spacing:8,runSpacing:8,children:operationCounts.entries.map((e)=>SizedBox(width:165,child:panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(e.key.replaceAll('_',' ')),Text(s(e.value),style:const TextStyle(fontSize:22,fontWeight:FontWeight.w800,color:ink))])))).toList()),action('Merchant settlement records',()async{await showJson('Settlement records',await api.call('/api/launch/merchant'));}),action('Support tickets',supportDesk),heading('Merchant and rider approval'),...applications.map((a)=>panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${a['name']} • ${a['kind']}'),Text('${a['email']} • ${a['status']}'),Text(s(a['payload'])),if(a['status']=='PENDING')Wrap(children:[action('Approve verified',()async{if(!await confirm('Manual verification','Confirm identity, business authorization and eligibility have actually been independently verified.'))return;await api.call('/api/platform/applications/${enc(a['id'])}/review',method:'POST',data:{'approve':true,'verified':true,'note':'Manually verified by operator'});await refreshAll();}),TextButton(onPressed:busy?null:()=>run(()async{final note=await prompt('Rejection reason');if(note==null)return;await api.call('/api/platform/applications/${enc(a['id'])}/review',method:'POST',data:{'approve':false,'verified':false,'note':note});await refreshAll();}),child:const Text('Reject'))])]))),if(applications.isEmpty)empty('No applications'),if(health['launch_mode']==true)action('Configure launch / agreements',configureLaunch),if(health['launch_mode']==true)action('Inspect live launch readiness',()async{final r=obj(await api.call('/api/launch/admin'));if(!mounted)return;await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('Launch readiness'),content:SingleChildScrollView(child:Text(const JsonEncoder.withIndent('  ').convert(r))),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Close'))]));})]);
-  Widget accountPage()=>ListView(padding:const EdgeInsets.all(14),children:[heading(s(user['name'])),Text(s(user['email'])),panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Backend status',style:TextStyle(fontWeight:FontWeight.bold)),Text('${health['database']} · ${health['payments']}'),Text(health['maps_configured']==true?'Maps configured':'Maps not configured; live route checkout may be unavailable.'),Text('Mode: ${health['mode']}')])),action('Refresh connection and data',refreshAll),if(role=='customer')action('Change delivery location',chooseLocation,icon:Icons.location_on),action('Support centre',supportDesk,icon:Icons.support_agent),action('Request account deletion',()async{if(await confirm('Request account deletion','Support will verify your request, resolve outstanding orders or obligations, and delete data except records required to be retained. Continue?')){final result=obj(await api.call('/api/v17/support',method:'POST',data:{'subject':'Account deletion request','body':'Please verify and process deletion of my account and associated personal data.'}));toast("Deletion request submitted: ${result['id']}");}},icon:Icons.delete_outline),action(pushToken==null?'Enable push notifications':'Disable push notifications',pushToken==null?enablePush:disablePush),action('V17 integration status',()async{await showJson('Integration status',await api.call('/api/v17/status'));}),if(role=='vendor'||role=='admin')action('Merchant settlement records',()async{await showJson('Settlement records',await api.call('/api/launch/merchant'));}),if(role=='admin')...[
+  Widget accountPage()=>ListView(padding:const EdgeInsets.all(14),children:[heading(s(user['name'])),Text(s(user['email'])),panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Backend status',style:TextStyle(fontWeight:FontWeight.bold)),Text('${health['database']} · ${health['payments']}'),Text(health['maps_configured']==true?'Maps configured':'Maps not configured; live route checkout may be unavailable.'),Text('Mode: ${health['mode']}')])),action('Refresh connection and data',refreshAll),if(role=='customer')action('Change delivery location',chooseLocation,icon:Icons.location_on),action('Support centre',supportDesk,icon:Icons.support_agent),action('Request account deletion',()async{if(await confirm('Request account deletion','Support will verify your request, resolve outstanding orders or obligations, and delete data except records required to be retained. Continue?')){final result=obj(await api.call('/api/v17/support',method:'POST',data:{'subject':'Account deletion request','body':'Please verify and process deletion of my account and associated personal data.'}));toast("Deletion request submitted: ${result['id']}");}},icon:Icons.delete_outline),action(pushToken==null?'Enable push notifications':'Disable push notifications',pushToken==null?enablePush:disablePush),action('Integration diagnostics',()async{await showJson('Integration status',await api.call('/api/v17/status'));}),if(role=='vendor'||role=='admin')action('Merchant settlement records',()async{await showJson('Settlement records',await api.call('/api/launch/merchant'));}),if(role=='admin')...[
       action('Operations queue',()async{await showJson('Operations',await api.call('/api/v17/admin/operations'));}),
       action('Record verified cash',()=>recordSettlement('cash')),action('Record external merchant payout',()=>recordSettlement('payout')),action('Record external rider payout',()=>recordSettlement('rider')),
       action('Create Razorpay TEST QR',testQr),action('Reconcile TEST QR',reconcileTest),action('Request TEST refund',refundTest)

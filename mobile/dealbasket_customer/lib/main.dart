@@ -1,6 +1,8 @@
 // DEALBASKET_V17_MOBILE
 import 'dart:async';
 import 'dart:convert';
+import 'session_vault.dart';
+import 'shopping_preferences.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -25,6 +27,14 @@ String enc(dynamic x) => Uri.encodeComponent(s(x));
 class ApiError implements Exception { final int status; final String detail; ApiError(this.status,this.detail); @override String toString()=>detail; }
 class Api {
   String token='', refresh='';
+  final vault=SessionVault(base,role);
+  bool rememberSession=false;
+  Future<void> saveSession() async {
+    if(!rememberSession)return;
+    try { await vault.save(refresh); }
+    catch (_) { rememberSession=false; try{await vault.clear();}catch(_){} }
+  }
+
   int sessionGeneration=0;
   final client=HttpClient()..connectionTimeout=const Duration(seconds:12);
   Future<void>? refreshing;
@@ -40,8 +50,8 @@ class Api {
           final oldRefresh=refresh;
           final work=()async{
             final r=obj(await rawCall('/api/auth/refresh',method:'POST',data:{'refresh_token':oldRefresh}));
-            if(refresh!=oldRefresh||token!=previous)throw Exception('Session changed. Sign in again.');
-            token=s(r['access_token']);refresh=s(r['refresh_token']);
+            if(refresh!=oldRefresh||token!=previous||sessionGeneration!=generation)throw Exception('Session changed. Sign in again.');
+            token=s(r['access_token']);refresh=s(r['refresh_token']);await saveSession();
           }();
           refreshing=work;
           try{await work;}finally{refreshing=null;}
@@ -84,7 +94,98 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
   String? pushToken;
   StreamSubscription<String>? pushRefresh;
   StreamSubscription<RemoteMessage>? foregroundPush;
-  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);ping();}
+  bool remember=false;
+  ShoppingPreferences preferences=ShoppingPreferences();
+  ShoppingPreferencesVault? preferencesVault;
+  J releaseStatus={};
+  bool savedOnly=false;
+  bool get checkoutAvailable => health['status']=='healthy' &&
+      releaseStatus['ordering_paused']==false &&
+      (health['launch_mode']!=true || health['maps_configured']==true);
+  List<J> get visibleProducts => savedOnly
+      ? products.where((p)=>preferences.favourites.contains(s(p['id']))).toList()
+      : products;
+  Future<void> openPreferences() async {
+    preferences=ShoppingPreferences();preferencesVault=null;
+    if(role!='customer'||!api.vault.enabled||s(user['id']).isEmpty)return;
+    final vault=ShoppingPreferencesVault(base,s(user['id']));
+    try {
+      if(api.rememberSession){preferencesVault=vault;preferences=await vault.read();}
+      else{await vault.clear();}
+    }catch(_){toast('Saved items unavailable on this device.');}
+    if(mounted)setState((){});
+  }
+  Future<void> persistPreferences() async {
+    try{await preferencesVault?.write(preferences);}
+    catch(_){toast('Saved for this session only; device storage unavailable.');}
+  }
+  Future<void> toggleSaved(J product) async {
+    preferences.toggleFavourite(s(product['id']));
+    if(mounted)setState((){});
+    await persistPreferences();
+  }
+  Future<void> saveAddress() async {
+    if(!located)throw Exception('Choose a delivery location first.');
+    final label=(await prompt('Address label',initial:'Home'))?.trim();
+    if(label==null||label.isEmpty)return;
+    preferences.addAddress(DeliveryAddress(label,address,lat,lon));
+    if(mounted)setState((){});
+    await persistPreferences();
+    toast(preferencesVault==null?'Address saved for this session':'Address saved on this private device');
+  }
+  Future<void> selectSavedAddress(DeliveryAddress entry) async {
+    if(pendingCheckout!=null)throw Exception('Resolve the pending checkout before changing location.');
+    setState((){address=entry.address;lat=entry.lat;lon=entry.lon;located=true;selectedStore='';cat=0;products=[];stores=[];});
+    await loadShop();
+    final updatedCart=rows(await api.call('/api/cart'));
+    if(mounted)setState(()=>cart=updatedCart);
+  }
+  Future<void> removeSavedAddress(DeliveryAddress entry) async {
+    preferences.addresses.remove(entry);
+    if(mounted)setState((){});
+    await persistPreferences();
+  }
+  Future<void> openSavedItems() async {
+    setState((){savedOnly=true;tab=0;cat=0;selectedStore='';onlyOffers=false;search.clear();});
+    if(located)await loadShop();
+  }
+  Future<void> clearShoppingPreferences() async {
+    if(!await confirm('Clear saved items?','Remove addresses and favourites saved on this device. Orders and the cart are not affected.'))return;
+    await preferencesVault?.clear();
+    setState(()=>preferences=ShoppingPreferences());
+  }
+
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);ping();restoreSession();}
+  Future<void> restoreSession() async {
+    if(!api.vault.enabled)return;
+    setState(()=>busy=true);
+    try {
+      final saved=await api.vault.take();
+      if(saved==null||saved.isEmpty||!mounted)return;
+      final data=obj(await api.rawCall('/api/auth/refresh',method:'POST',data:{'refresh_token':saved}));
+      final account=obj(data['user']);
+      if(account['role']!=role||s(data['access_token']).isEmpty||s(data['refresh_token']).isEmpty)throw Exception('Invalid saved session');
+      if(!mounted)return;
+      api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);
+      api.rememberSession=true;remember=true;await api.saveSession();
+      if(!mounted)return;
+      setState(()=>user=account);
+      await openPreferences();
+      try{await refreshAll();}catch(_){toast('Signed in. Refresh to load account data.');}
+    }catch(_){
+      api.token='';api.refresh='';api.rememberSession=false;
+      try{await api.vault.clear();}catch(_){}
+      if(mounted)toast('Saved session unavailable. Please sign in again.');
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> rememberCurrentSession() async {
+    api.rememberSession=remember&&api.vault.enabled;
+    if(api.rememberSession){
+      await api.saveSession();
+      if(!api.rememberSession)toast('Secure session storage unavailable; sign in again next time.');
+    }else{try{await api.vault.clear();}catch(_){toast('Could not clear old saved session.');}}
+  }
+
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed && autoGps){startActivity();}
     else if(state!=AppLifecycleState.resumed){activityTimer?.cancel();}
@@ -207,12 +308,17 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
   }
   @override void dispose(){activityTimer?.cancel();pushRefresh?.cancel();foregroundPush?.cancel();WidgetsBinding.instance.removeObserver(this);phoneTimer?.cancel();phoneGeneration++;for(final c in [email,password,name,search,phoneController,codeController]){c.dispose();}api.client.close(force:true);super.dispose();}
   void toast(String v){if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(v)));}
-  Future<void> ping() async {try{health=obj(await api.call('/api/health'));if(mounted)setState((){});}catch(e){if(mounted)setState(()=>message='Unable to connect to DealBasket. Check your internet connection and try again.');}}
+  Future<void> ping() async {
+    try{health=obj(await api.call('/api/health'));message='';}
+    catch(_){health={};message='Unable to connect to DealBasket. Check your internet connection and try again.';}
+    try{releaseStatus=obj(await api.call('/api/v26/release'));}catch(_){releaseStatus={};}
+    if(mounted)setState((){});
+  }
   Future<void> run(Future<void> Function() f) async {if(busy)return;setState(()=>busy=true);try{await f();}catch(e){toast(e.toString().replaceFirst('Exception: ',''));}finally{if(mounted)setState(()=>busy=false);}}
   String get loc=>'lat=$lat&lon=$lon&radius=$radius';
   Future<void> signIn() async {final data=obj(await api.call('/api/auth/${register?'register':'login'}',method:'POST',data:{'email':email.text.trim(),'password':password.text,if(register)'name':name.text.trim()}));
     final u=obj(data['user']);if(u['role']!=role){api.token='';throw Exception('This application requires a ${names[role]} account.');}
-    api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);TextInput.finishAutofillContext(shouldSave:true);password.clear();setState(()=>user=u);await refreshAll();}
+    api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);await rememberCurrentSession();TextInput.finishAutofillContext(shouldSave:true);password.clear();setState(()=>user=u);await openPreferences();await refreshAll();}
   Future<void> signInWithEmailCode() async {
     final address=email.text.trim();
     if(address.isEmpty||!address.contains('@'))throw Exception('Enter your registered customer email.');
@@ -225,17 +331,25 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
     final u=obj(data['user']);
     if(u['role']!='customer'||s(data['access_token']).isEmpty||s(data['refresh_token']).isEmpty)throw Exception('Customer authentication failed.');
     if(!mounted)return;
-    api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);TextInput.finishAutofillContext(shouldSave:true);password.clear();
-    setState(()=>user=u);await refreshAll();
+    api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);await rememberCurrentSession();TextInput.finishAutofillContext(shouldSave:true);password.clear();
+    setState(()=>user=u);await openPreferences();await refreshAll();
   }
-  Future<void> signOut() async {api.sessionGeneration++;autoGps=false;activityTimer?.cancel();try{await disablePush();}catch(_){try{if(Firebase.apps.isNotEmpty)await FirebaseMessaging.instance.deleteToken();}catch(_){}toast('Could not confirm push removal; generic notifications may persist until expiry.');pushToken=null;}try{await api.call('/api/auth/logout',method:'POST',data:{'refresh_token':api.refresh});}catch(_){} api.token='';api.refresh='';setState((){user={};tab=0;cart=[];orders=[];products=[];stores=[];inventory=[];dashboard={};applications=[];offers=[];earnings=[];notes=[];pendingCheckout=null;idem=null;located=false;address='';search.clear();});}
+  Future<void> signOut() async {try{await preferencesVault?.clear();}catch(_){toast('Could not remove saved shopping data.');}preferencesVault=null;preferences=ShoppingPreferences();savedOnly=false;api.sessionGeneration++;api.rememberSession=false;remember=false;try{await api.vault.clear();}catch(_){toast('Saved session removal failed; server logout will still be attempted.');}autoGps=false;activityTimer?.cancel();try{await disablePush();}catch(_){try{if(Firebase.apps.isNotEmpty)await FirebaseMessaging.instance.deleteToken();}catch(_){}toast('Could not confirm push removal; generic notifications may persist until expiry.');pushToken=null;}try{await api.call('/api/auth/logout',method:'POST',data:{'refresh_token':api.refresh});}catch(_){} api.token='';api.refresh='';setState((){user={};tab=0;cart=[];orders=[];products=[];stores=[];inventory=[];dashboard={};applications=[];offers=[];earnings=[];notes=[];pendingCheckout=null;idem=null;located=false;address='';search.clear();});}
   Future<Position> position() async {if(!await Geolocator.isLocationServiceEnabled())throw Exception('Enable device location.');var permission=await Geolocator.checkPermission();if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever)throw Exception('Grant location permission in Android settings.');return Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,timeLimit:Duration(seconds:20)));}
-  Future<void> chooseLocation() async {final a=TextEditingController(text:address), x=TextEditingController(text:located?'$lat':''), y=TextEditingController(text:located?'$lon':'');
-    final result=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,ss)=>AlertDialog(title:const Text('Delivery location'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:a,decoration:const InputDecoration(labelText:'Full delivery address')),const SizedBox(height:8),TextField(controller:x,keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:const InputDecoration(labelText:'Latitude')),TextField(controller:y,keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:const InputDecoration(labelText:'Longitude')),TextButton.icon(onPressed:()async{try{final p=await position();x.text='${p.latitude}';y.text='${p.longitude}';}catch(e){toast('$e');}},icon:const Icon(Icons.my_location),label:const Text('Use GPS')),TextButton(onPressed:()async{try{final r=obj(await api.call('/api/location/resolve',method:'POST',data:{'address':a.text}));final results=rows(r['results']);if(results.isEmpty)throw Exception('Address not found');x.text=s(results.first['lat']);y.text=s(results.first['lon']);if(x.text.isEmpty||y.text.isEmpty)throw Exception('Coordinates not returned');}catch(e){toast('$e');}},child:const Text('Find address using Maps'))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm'))])));
+  Future<void> chooseLocation() async {if(pendingCheckout!=null){toast('Resolve the pending checkout before changing location.');return;}final a=TextEditingController(text:address), x=TextEditingController(text:located?'$lat':''), y=TextEditingController(text:located?'$lon':'');
+    final result=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,ss)=>AlertDialog(title:const Text('Delivery location'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:a,decoration:const InputDecoration(labelText:'Full delivery address')),const SizedBox(height:8),TextField(controller:x,keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:const InputDecoration(labelText:'Latitude')),TextField(controller:y,keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:const InputDecoration(labelText:'Longitude')),TextButton.icon(onPressed:()async{try{final p=await position();x.text='${p.latitude}';y.text='${p.longitude}';}catch(e){toast('$e');}},icon:const Icon(Icons.my_location),label:const Text('Use GPS')),TextButton(onPressed:health['maps_configured']!=true?null:()async{try{final r=obj(await api.call('/api/location/resolve',method:'POST',data:{'address':a.text}));final results=rows(r['results']);if(results.isEmpty)throw Exception('Address not found');x.text=s(results.first['lat']);y.text=s(results.first['lon']);if(x.text.isEmpty||y.text.isEmpty)throw Exception('Coordinates not returned');}catch(e){toast('$e');}},child:Text(health['maps_configured']==true?'Find address using Maps':'Address lookup unavailable — use GPS'))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm'))])));
     if(result==true){final xx=double.tryParse(x.text),yy=double.tryParse(y.text);if(xx==null||yy==null||!xx.isFinite||!yy.isFinite||xx.abs()>90||yy.abs()>180||a.text.trim().length<4){toast('Enter a valid address and coordinates');}else{setState((){address=a.text.trim();lat=xx;lon=yy;located=true;selectedStore='';cat=0;});if(busy){await loadShop();}else{await run(loadShop);}}}a.dispose();x.dispose();y.dispose();}
-  Future<void> loadShop({bool more=false}) async {if(!located)return;if(!more)offset=0;final data=rows(await api.call('/api/products?$loc&q=${enc(search.text)}&store_id=${enc(selectedStore)}&category=$cat&price_filter=${onlyOffers?'offers':'all'}&limit=60&offset=$offset'));
-    if(!more){stores=rows(await api.call('/api/stores?$loc'));categories=rows(await api.call('/api/categories'));if(selectedStore.isNotEmpty&&!stores.any((st)=>s(st['id'])==selectedStore)){selectedStore='';}}
-    setState((){products=more?[...products,...data]:data;offset+=data.length;});}
+  Future<void> loadShop({bool more=false}) async {
+    if(!located)return;
+    if(!more){
+      setState((){offset=0;products=[];});
+      stores=rows(await api.call('/api/stores?$loc'));
+      categories=rows(await api.call('/api/categories'));
+      if(selectedStore.isNotEmpty&&!stores.any((st)=>s(st['id'])==selectedStore)){selectedStore='';}
+    }
+    final data=rows(await api.call('/api/products?$loc&q=${enc(search.text)}&store_id=${enc(selectedStore)}&category=$cat&price_filter=${onlyOffers?'offers':'all'}&limit=60&offset=$offset'));
+    if(mounted)setState((){products=more?[...products,...data]:data;offset+=data.length;});
+  }
   Future<void> loadOrders() async {orders=rows(await api.call('/api/orders'));if(mounted)setState((){});}
   Future<void> refreshAll() async {await ping();await loadOrders();
     if(role=='customer'){cart=rows(await api.call('/api/cart'));await loadShop();}
@@ -247,6 +361,7 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
   Future<void> change(J p,int delta) async {if(pendingCheckout!=null)throw Exception('Resolve unconfirmed checkout first.');if(!located)throw Exception('Select your delivery location first');cart=rows(await api.call('/api/cart/${enc(p['id'])}?$loc',method:'PUT',data:{'quantity':max(0,min(99,qty(s(p['id']))+delta))}));setState((){});}
   Future<void> submitCheckout() async {try{final result=obj(await api.call('/api/checkout',method:'POST',data:pendingCheckout));pendingCheckout=null;idem=null;await refreshAll();toast('Order confirmed: ${s(obj(result['parent'])['id'])}');setState(()=>tab=2);} on ApiError catch(e){if(e.status>=400&&e.status<500&&e.status!=401){pendingCheckout=null;idem=null;} rethrow;}}
   Future<void> checkout() async {if(pendingCheckout!=null){await submitCheckout();return;}
+    await ping();if(!checkoutAvailable)throw Exception('Ordering is temporarily unavailable. Please check again later.');
     if(!located||cart.isEmpty)throw Exception('Choose location and add products');
     if(cart.length>3&&health['launch_mode']==true)throw Exception('Live checkout allows up to three stores. Remove other items or order separately.');
     final dest=cart.map((g)=>{'store_id':g['store_id'],'label':'Home','address':address,'lat':lat,'lon':lon,'radius':radius,'slot':'ASAP','substitution':false}).toList();
@@ -327,8 +442,8 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
       final data=obj(await api.call('/api/auth/firebase-phone',method:'POST',data:{'id_token':token}));
       final u=obj(data['user']);if(u['role']!='customer')throw Exception('Customer account required.');
       if(!mounted)return;
-      phoneGeneration++;phoneTimer?.cancel();api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);
-      codeController.clear();setState((){user=u;verificationId='';resendToken=null;remaining=0;phonePending=false;});await refreshAll();
+      phoneGeneration++;phoneTimer?.cancel();api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);await rememberCurrentSession();
+      codeController.clear();setState((){user=u;verificationId='';resendToken=null;remaining=0;phonePending=false;});await openPreferences();await refreshAll();
     }finally{await auth.signOut();}
   }
   void resetPhone(){phoneGeneration++;phoneTimer?.cancel();codeController.clear();setState((){verificationId='';resendToken=null;remaining=0;phonePending=false;});}
@@ -337,7 +452,7 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
       Container(height:180,decoration:BoxDecoration(color:ink,borderRadius:BorderRadius.circular(28)),padding:const EdgeInsets.all(24),child:const Column(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(Icons.shopping_bag_outlined,size:54,color:Colors.white),SizedBox(height:12),Text('DealBasket',style:TextStyle(color:Colors.white,fontSize:30,fontWeight:FontWeight.w900)),Text('Your neighbourhood, delivered.',style:TextStyle(color:Colors.white70))])),
       const SizedBox(height:28),heading('Shop your neighbourhood'),const Text('Sign in or create a customer account with your mobile number.'),const SizedBox(height:20),
       TextField(controller:phoneController,keyboardType:TextInputType.phone,maxLength:10,enabled:!phonePending&&!busy,decoration:const InputDecoration(labelText:'Mobile number',prefixText:'+91  ')),
-      CheckboxListTile(contentPadding:EdgeInsets.zero,value:phoneConsent,onChanged:phonePending||busy?null:(v)=>setState(()=>phoneConsent=v??false),title:const Text('I agree to send my phone number to Firebase for authentication and abuse prevention.')),
+      if(api.vault.enabled)CheckboxListTile(value:remember,onChanged:busy?null:(v)=>setState(()=>remember=v??false),title:const Text('Keep me signed in on this private device'),controlAffinity:ListTileControlAffinity.leading),CheckboxListTile(contentPadding:EdgeInsets.zero,value:phoneConsent,onChanged:phonePending||busy?null:(v)=>setState(()=>phoneConsent=v??false),title:const Text('I agree to send my phone number to Firebase for authentication and abuse prevention.')),
       FilledButton(onPressed:busy||phonePending||!phoneConsent?null:()=>run(sendPhoneCode),child:const Text('Continue with mobile number')),
     ]else ...[
       Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:busy?null:resetPhone,icon:const Icon(Icons.arrow_back),label:const Text('Change number'))),heading('Verification code'),Text('Enter the 6-digit code for $requestedPhone.'),const SizedBox(height:24),
@@ -349,7 +464,7 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
     TextButton(onPressed:busy||phonePending?null:(){resetPhone();setState(()=>emailMode=true);},child:const Text('Use email and password instead')),
   ]))));
 
-  Widget login()=>Scaffold(body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[const Icon(Icons.local_mall_rounded,color:ink,size:70),const SizedBox(height:18),Text(register?'Create your account':'Welcome to DealBasket',textAlign:TextAlign.center,style:const TextStyle(fontSize:28,fontWeight:FontWeight.w900,color:ink)),const SizedBox(height:8),Text(health['status']=='healthy'?'Connected to existing DealBasket API':message.isEmpty?'Checking connection…':message,textAlign:TextAlign.center),const SizedBox(height:30),if(register)TextField(controller:name,decoration:const InputDecoration(labelText:'Full name')),const SizedBox(height:8),AutofillGroup(onDisposeAction:AutofillContextAction.cancel,child:Column(children:[TextField(controller:email,autofillHints:const [AutofillHints.username],keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Email')),const SizedBox(height:8),TextField(controller:password,autofillHints:const [AutofillHints.password],obscureText:true,decoration:const InputDecoration(labelText:'Password'))])),const SizedBox(height:16),FilledButton(onPressed:busy?null:()=>run(signIn),child:Text(register?'Create account':'Sign in')),if(role=='customer'&&!register)TextButton(onPressed:busy?null:()=>run(signInWithEmailCode),child:const Text('Sign in with email code')),if(role=='customer')TextButton(onPressed:()=>setState(()=>register=!register),child:Text(register?'Already registered? Sign in':'Create customer account')),if(role=='vendor'||role=='delivery')TextButton(onPressed:busy?null:()=>run(apply),child:const Text('Apply as partner')),if(const String.fromEnvironment('DB_TEST_PHONE')!='')TextButton(onPressed:()=>setState(()=>emailMode=false),child:const Text('Use mobile number instead')),TextButton(onPressed:ping,child:const Text('Check connection')),if(busy)const LinearProgressIndicator()])))));
+  Widget login()=>Scaffold(body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[const Icon(Icons.local_mall_rounded,color:ink,size:70),const SizedBox(height:18),Text(register?'Create your account':'Welcome to DealBasket',textAlign:TextAlign.center,style:const TextStyle(fontSize:28,fontWeight:FontWeight.w900,color:ink)),const SizedBox(height:8),Text(health['status']=='healthy'?'Connected to existing DealBasket API':message.isEmpty?'Checking connection…':message,textAlign:TextAlign.center),const SizedBox(height:30),if(register)TextField(controller:name,decoration:const InputDecoration(labelText:'Full name')),const SizedBox(height:8),AutofillGroup(onDisposeAction:AutofillContextAction.cancel,child:Column(children:[TextField(controller:email,autofillHints:const [AutofillHints.username],keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Email')),const SizedBox(height:8),TextField(controller:password,autofillHints:const [AutofillHints.password],obscureText:true,decoration:const InputDecoration(labelText:'Password'))])),const SizedBox(height:16),if(api.vault.enabled)CheckboxListTile(value:remember,onChanged:busy?null:(v)=>setState(()=>remember=v??false),title:const Text('Keep me signed in on this private device'),controlAffinity:ListTileControlAffinity.leading),FilledButton(onPressed:busy?null:()=>run(signIn),child:Text(register?'Create account':'Sign in')),if(role=='customer'&&!register)TextButton(onPressed:busy?null:()=>run(signInWithEmailCode),child:const Text('Sign in with email code')),if(role=='customer')TextButton(onPressed:()=>setState(()=>register=!register),child:Text(register?'Already registered? Sign in':'Create customer account')),if(role=='vendor'||role=='delivery')TextButton(onPressed:busy?null:()=>run(apply),child:const Text('Apply as partner')),if(const String.fromEnvironment('DB_TEST_PHONE')!='')TextButton(onPressed:()=>setState(()=>emailMode=false),child:const Text('Use mobile number instead')),TextButton(onPressed:ping,child:const Text('Check connection')),if(busy)const LinearProgressIndicator()])))));
   Future<void> apply() async {final p=await position();String store='',addr='',place='';if(role=='vendor'){store=await prompt('Registered shop name')??'';addr=await prompt('Shop address')??'';place=await prompt('Verified Google Place ID')??'';if(!await confirm('Authorization','Confirm you are authorized by this retailer to apply.'))return;}
     if(name.text.isEmpty){name.text=await prompt('Full legal name')??'';}
     final r=await api.call('/api/platform/apply',method:'POST',data:{'kind':role,'name':name.text,'email':email.text.trim(),'password':password.text,'lat':p.latitude,'lon':p.longitude,'store_name':store,'address':addr,'place_id':place,'authorized':role=='vendor','shop_group':'general','radius':5,'fee':0,'minimum':0});toast('Application submitted: ${s(obj(r)['id'])}. Await admin verification.');}
@@ -360,6 +475,7 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
       child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(9),child:Stack(children:[
           Positioned.fill(child:ColoredBox(color:const Color(0xfff4f7f1),child:image(p))),
+          Positioned(top:0,right:0,child:IconButton(tooltip:preferences.favourites.contains(s(p['id']))?'Remove from favourites':'Save to favourites',onPressed:busy?null:()=>run(()=>toggleSaved(p)),icon:Icon(preferences.favourites.contains(s(p['id']))?Icons.favorite:Icons.favorite_border,color:ink))),
           if(p['on_offer']==true)Positioned(top:0,left:0,child:Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:5),decoration:const BoxDecoration(color:Color(0xff075dcc),borderRadius:BorderRadius.only(bottomRight:Radius.circular(6))),child:Text('${p['discount_pct']}% OFF',style:const TextStyle(color:Colors.white,fontSize:10,fontWeight:FontWeight.bold))))
         ]))),
         const SizedBox(height:7),
@@ -390,21 +506,23 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
     ])));
   }
   Widget shop()=>ListView(padding:const EdgeInsets.all(14),children:[
-    Row(children:[const Icon(Icons.location_on_outlined,color:ink),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Delivery location',style:TextStyle(fontWeight:FontWeight.w800)),Text(located?address:'Choose your delivery address',maxLines:1,overflow:TextOverflow.ellipsis)])),TextButton(onPressed:chooseLocation,child:const Text('Change'))]),
+    Row(children:[const Icon(Icons.location_on_outlined,color:ink),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Delivery location',style:TextStyle(fontWeight:FontWeight.w800)),Text(located?address:'Choose your delivery address',maxLines:1,overflow:TextOverflow.ellipsis)])),TextButton(onPressed:busy?null:chooseLocation,child:const Text('Change'))]),
     const SizedBox(height:10),
     TextField(controller:search,onSubmitted:(_)=>run(loadShop),decoration:InputDecoration(hintText:'Search milk, rice, vegetables…',prefixIcon:const Icon(Icons.search),suffixIcon:IconButton(onPressed:()=>run(loadShop),icon:const Icon(Icons.arrow_forward)))),
     const SizedBox(height:14),
     Container(width:double.infinity,padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff104e2e),Color(0xff367d38)]),borderRadius:BorderRadius.circular(16)),child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Fresh groceries & everyday essentials',style:TextStyle(fontSize:24,fontWeight:FontWeight.w900,color:Colors.white)),SizedBox(height:8),Text('Shop nearby partner stores. Delivery estimate at checkout.',style:TextStyle(color:Colors.white70))])),
+    if(!checkoutAvailable)panel(const Text('Ordering temporarily unavailable. You can still explore products and saved items.')),
     if(!located)empty('Set your location to browse orderable stock.')else ...[
       const SizedBox(height:12),
       Row(children:[Expanded(child:DropdownButtonFormField<String>(initialValue:selectedStore,isExpanded:true,items:[const DropdownMenuItem(value:'',child:Text('All nearby shops')),...stores.map((st)=>DropdownMenuItem(value:s(st['id']),child:Text(s(st['name']),overflow:TextOverflow.ellipsis)))],onChanged:(v){selectedStore=v??'';run(loadShop);})),const SizedBox(width:8),FilterChip(label:const Text('Offers'),selected:onlyOffers,onSelected:(v){onlyOffers=v;run(loadShop);})]),
       heading('Shop by category'),
       SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[categoryTile(0,'All items'),...categories.map((c)=>Padding(padding:const EdgeInsets.only(left:7),child:categoryTile(int.tryParse(s(c['id']))??0,s(c['name']))))])),
-      heading(cat==0?'All items':'Products'),
-      if(products.isEmpty)empty('No eligible products for this location. Try another address or check partner inventory.')else GridView.builder(physics:const NeverScrollableScrollPhysics(),shrinkWrap:true,gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent:240,mainAxisExtent:310,crossAxisSpacing:9,mainAxisSpacing:9),itemCount:products.length,itemBuilder:(_,i)=>product(products[i])),
+      Row(children:[Expanded(child:heading(savedOnly?'Saved items':cat==0?'All items':'Products')),FilterChip(label:const Text('Saved'),selected:savedOnly,onSelected:busy?null:(v)=>setState(()=>savedOnly=v))]),
+      if(savedOnly)Text('${preferences.favourites.length} saved listing(s). Only items in the current results are shown; load more to find other saved items.'),
+      if(visibleProducts.isEmpty)empty(savedOnly?'No saved items match these results.':'No eligible products for this location. Try another address or check partner inventory.')else GridView.builder(physics:const NeverScrollableScrollPhysics(),shrinkWrap:true,gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent:240,mainAxisExtent:310,crossAxisSpacing:9,mainAxisSpacing:9),itemCount:visibleProducts.length,itemBuilder:(_,i)=>product(visibleProducts[i])),
       if(products.isNotEmpty&&offset%60==0)action('Load more',()=>loadShop(more:true)),
     ]]);
-  Widget cartPage()=>ListView(padding:const EdgeInsets.all(14),children:[heading('Checkout'),if(cart.isEmpty)empty('Your cart is empty'),...cart.map((g)=>panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(s(g['store_name']),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18)),...rows(g['items']).map((p)=>ListTile(contentPadding:EdgeInsets.zero,title:Text(s(p['name'])),subtitle:Text('${money(p['price'])} × ${p['quantity']}${p['eligible']==false?' • Unavailable':''}'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(onPressed:busy?null:()=>run(()=>change(p,-1)),icon:const Icon(Icons.remove)),IconButton(onPressed:busy?null:()=>run(()=>change(p,1)),icon:const Icon(Icons.add))]))),Text('Delivery ${money(g['fee'])} • Total ${money(g['total'])}')]))),if(cart.isNotEmpty||pendingCheckout!=null)action(pendingCheckout!=null?'Retry previous checkout':'Review and place COD orders',checkout,icon:Icons.shopping_bag_outlined),if(pendingCheckout!=null)TextButton(onPressed:()=>run(()async{await loadOrders();toast('Check order history before abandoning an unconfirmed checkout.');setState(()=>tab=2);}),child:const Text('Check order history'))]);
+  Widget cartPage()=>ListView(padding:const EdgeInsets.all(14),children:[heading('Checkout'),if(!checkoutAvailable)panel(const Text('Ordering is currently unavailable. You can browse and review your basket.')),if(cart.isEmpty)empty('Your cart is empty'),...cart.map((g)=>panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(s(g['store_name']),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18)),...rows(g['items']).map((p)=>ListTile(contentPadding:EdgeInsets.zero,title:Text(s(p['name'])),subtitle:Text('${money(p['price'])} × ${p['quantity']}${p['eligible']==false?' • Unavailable':''}'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(onPressed:busy?null:()=>run(()=>change(p,-1)),icon:const Icon(Icons.remove)),IconButton(onPressed:busy?null:()=>run(()=>change(p,1)),icon:const Icon(Icons.add))]))),Text('Delivery ${money(g['fee'])} • Total ${money(g['total'])}')]))),if((cart.isNotEmpty&&checkoutAvailable)||pendingCheckout!=null)action(pendingCheckout!=null?'Retry previous checkout':'Review and place COD orders',checkout,icon:Icons.shopping_bag_outlined),if(pendingCheckout!=null)TextButton(onPressed:()=>run(()async{await loadOrders();toast('Check order history before abandoning an unconfirmed checkout.');setState(()=>tab=2);}),child:const Text('Check order history'))]);
   Future<void> advance(J o,String next) async {String otp='';bool paid=false;if(next=='DELIVERED'){otp=await prompt('Enter customer delivery OTP')??'';if(otp.length!=6)return;paid=o['payment_method']!='COD'||await confirm('Cash collection','Confirm you actually received ${money(o['total'])} in cash.');if(!paid)return;}
     await api.call('/api/orders/${enc(o['id'])}/status',method:'POST',data:{'status':next,'otp':otp,'cod_received':paid});await loadOrders();}
   Widget orderCard(J o){final state=s(o['status']);final next={'PLACED':'CONFIRMED','CONFIRMED':'PICKING','PICKING':'PACKED','PACKED':'READY','READY':'PICKED_UP','PICKED_UP':'OUT_FOR_DELIVERY','OUT_FOR_DELIVERY':'ARRIVING','ARRIVING':'DELIVERED'}[state];
@@ -451,7 +569,33 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
     toast('Configuration saved by server');await refreshAll();
   }
   Widget adminPage()=>ListView(padding:const EdgeInsets.all(14),children:[heading('Operations overview'),Wrap(spacing:8,runSpacing:8,children:dashboard.entries.map((e)=>SizedBox(width:165,child:panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(e.key.replaceAll('_',' ')),Text(e.key.endsWith('paise')?money(e.value):s(e.value),style:const TextStyle(fontSize:21,fontWeight:FontWeight.bold))])))).toList()),heading('Partner applications'),...applications.map((a)=>panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${a['name']} • ${a['kind']}'),Text('${a['email']} • ${a['status']}'),Text(s(a['payload'])),if(a['status']=='PENDING')Wrap(children:[action('Approve verified',()async{if(!await confirm('Manual verification','Confirm identity, business authorization and eligibility have actually been independently verified.'))return;await api.call('/api/platform/applications/${enc(a['id'])}/review',method:'POST',data:{'approve':true,'verified':true,'note':'Manually verified by operator'});await refreshAll();}),TextButton(onPressed:busy?null:()=>run(()async{final note=await prompt('Rejection reason');if(note==null)return;await api.call('/api/platform/applications/${enc(a['id'])}/review',method:'POST',data:{'approve':false,'verified':false,'note':note});await refreshAll();}),child:const Text('Reject'))])]))),if(applications.isEmpty)empty('No applications'),if(health['launch_mode']==true)action('Configure launch / agreements',configureLaunch),if(health['launch_mode']==true)action('Inspect live launch readiness',()async{final r=obj(await api.call('/api/launch/admin'));if(!mounted)return;await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('Launch readiness'),content:SingleChildScrollView(child:Text(const JsonEncoder.withIndent('  ').convert(r))),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Close'))]));})]);
-  Widget accountPage()=>ListView(padding:const EdgeInsets.all(14),children:[heading(s(user['name'])),Text(s(user['phone']??user['email'])),panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Backend status',style:TextStyle(fontWeight:FontWeight.bold)),Text('${health['database']} · ${health['payments']}'),Text(health['maps_configured']==true?'Maps configured':'Maps not configured; live route checkout may be unavailable.'),Text('Mode: ${health['mode']}')])),action('Refresh connection and data',refreshAll),if(role=='customer')action('Change delivery location',chooseLocation,icon:Icons.location_on),action('Support centre',supportDesk,icon:Icons.support_agent),action('Request account deletion',()async{if(await confirm('Request account deletion','Support will verify your request, resolve outstanding orders or obligations, and delete data except records required to be retained. Continue?')){final result=obj(await api.call('/api/v17/support',method:'POST',data:{'subject':'Account deletion request','body':'Please verify and process deletion of my account and associated personal data.'}));toast("Deletion request submitted: ${result['id']}");}},icon:Icons.delete_outline),action(pushToken==null?'Enable push notifications':'Disable push notifications',pushToken==null?enablePush:disablePush),action('V17 integration status',()async{await showJson('Integration status',await api.call('/api/v17/status'));}),if(role=='vendor'||role=='admin')action('Merchant settlement records',()async{await showJson('Settlement records',await api.call('/api/launch/merchant'));}),if(role=='admin')...[
+  Widget accountPage()=>ListView(padding:const EdgeInsets.all(14),children:[
+      panel(ListTile(contentPadding:EdgeInsets.zero,leading:const CircleAvatar(radius:28,child:Icon(Icons.person_outline)),title:Text(s(user['name']),style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),subtitle:Text(s(user['phone']??user['email'])))),
+      if(role=='customer')...[
+        heading('Shopping'),
+        panel(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.location_on_outlined),title:const Text('Delivery location'),subtitle:Text(located?address:'Choose your address'),trailing:TextButton(onPressed:busy?null:chooseLocation,child:const Text('Change'))),
+          if(located)TextButton.icon(onPressed:busy?null:()=>run(saveAddress),icon:const Icon(Icons.bookmark_add_outlined),label:const Text('Save current address')),
+          for(final entry in preferences.addresses)ListTile(contentPadding:EdgeInsets.zero,title:Text(entry.label),subtitle:Text(entry.address),onTap:busy?null:()=>run(()=>selectSavedAddress(entry)),trailing:IconButton(tooltip:'Remove saved address',onPressed:busy?null:()=>run(()=>removeSavedAddress(entry)),icon:const Icon(Icons.delete_outline))),
+          if(preferencesVault==null)const Text('Saved addresses and favourites are session-only unless you opt into private-device sign-in.'),
+          ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.favorite_border),title:const Text('Saved items'),subtitle:Text('${preferences.favourites.length} items'),onTap:busy?null:()=>run(openSavedItems)),
+          if(preferences.addresses.isNotEmpty||preferences.favourites.isNotEmpty)TextButton(onPressed:busy?null:()=>run(clearShoppingPreferences),child:const Text('Clear saved addresses and favourites')),
+        ])),
+      ],
+      heading('Service & support'),
+      panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(health['status']=='healthy'?'Connected':'Connection unavailable',style:const TextStyle(fontWeight:FontWeight.w700)),
+        if(role=='customer')Text(checkoutAvailable?'Cash on delivery at eligible stores':'Ordering temporarily unavailable'),
+        if(health['maps_configured']!=true)const Text('Automatic address lookup and route estimates are unavailable.'),
+        if(role=='admin')Text('${health['database']} · ${health['payments']} · ${health['source_release']}'),
+      ])),
+      action('Refresh connection',refreshAll,icon:Icons.refresh),
+      action('Support centre',supportDesk,icon:Icons.support_agent),
+      action(pushToken==null?'Enable notifications':'Disable notifications',pushToken==null?enablePush:disablePush,icon:Icons.notifications_outlined),
+      if(role=='admin')action('Integration diagnostics',()async{await showJson('Integration status',await api.call('/api/v17/status'));}),
+      heading('Privacy'),
+      action('Request account deletion',()async{if(await confirm('Request account deletion','Support will verify your request, resolve outstanding orders or obligations, and delete data except records required to be retained. Continue?')){final result=obj(await api.call('/api/v17/support',method:'POST',data:{'subject':'Account deletion request','body':'Please verify and process deletion of my account and associated personal data.'}));toast("Deletion request submitted: ${result['id']}");}},icon:Icons.delete_outline),
+      if(role=='vendor'||role=='admin')action('Merchant settlement records',()async{await showJson('Settlement records',await api.call('/api/launch/merchant'));}),if(role=='admin')...[
       action('Operations queue',()async{await showJson('Operations',await api.call('/api/v17/admin/operations'));}),
       action('Record verified cash',()=>recordSettlement('cash')),action('Record external merchant payout',()=>recordSettlement('payout')),action('Record external rider payout',()=>recordSettlement('rider')),
       action('Create Razorpay TEST QR',testQr),action('Reconcile TEST QR',reconcileTest),action('Request TEST refund',refundTest)
