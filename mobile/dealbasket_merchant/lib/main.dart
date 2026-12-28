@@ -214,6 +214,34 @@ class _WorkspaceState extends State<Workspace> {
     final items=rows(data['orders']);
     await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Merchant settlements'),content:SizedBox(width:400,child:items.isEmpty?const Text('No settlement records yet'):ListView(shrinkWrap:true,children:items.map((r)=>ListTile(title:Text('${r['store_name']} · ${r['order_id']}'),subtitle:Text('${r['settlement_state']}'),trailing:Text(money(r['merchant_due'] as num)))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));
   }
+
+  Future<void> barcodeLookup(String path) async {
+    try{await api.call('/api/v31/release');}on ApiError catch(e){if(e.status==404)throw Exception('Barcode lookup requires the V31 backend deployment.');rethrow;}
+    if(!mounted)return;
+    final controller=TextEditingController();
+    String? code;
+    try{
+      code=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Verified barcode'),content:TextField(controller:controller,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'GTIN / barcode'),onSubmitted:(v)=>Navigator.pop(ctx,v.trim())),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,controller.text.trim()),child:const Text('Look up'))]));
+    }finally{controller.dispose();}
+    if(code==null||code.isEmpty||!mounted)return;
+    final found=rows(await api.call('$path?gtin=${Uri.encodeQueryComponent(code)}'));
+    if(!mounted)return;
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Branch barcode result'),content:SizedBox(width:360,child:found.isEmpty?const Text('No verified matching listing in this branch. Ask the admin to verify catalogue identity.'):ListView(shrinkWrap:true,children:found.map((p)=>ListTile(title:Text('${p['name']} · ${p['pack']}'),subtitle:Text('Stock: ${p['stock']} · ${p['visible']==1?'Visible':'Hidden'}'))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));
+  }
+  Future<void> inventoryHealth(String path) async {
+    try{await api.call('/api/v31/release');}on ApiError catch(e){if(e.status==404)throw Exception('Inventory health requires the V31 backend deployment.');rethrow;}
+    final status=obj(await api.call(path));
+    if(!mounted)return;
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Branch inventory health'),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text("Listings: ${status['listings']}"),Text("Out of stock: ${status['out_of_stock']}"),
+        Text("Low stock (1–5): ${status['low_stock']}"),Text("Hidden: ${status['hidden']}"),
+        Text(status['snapshot_stale']==true?'Stock snapshot stale or missing — reconcile before accepting orders.':'Stock snapshot within freshness window.'),
+        Text("Revision: ${status['revision']??'Not configured'}"),
+        Text(status['pos_registered']==true?'POS credential registered':'POS credential not registered'),
+        const Text('Counts describe recorded inventory, not physical stock.')])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));
+  }
   Widget merchantView()=>ListView(padding:const EdgeInsets.all(20),children:[
     heading('Your branches','Manage people and performance across your business.'),
     OutlinedButton(onPressed:busy?null:()=>run(settlements),child:const Text('Settlement records')),
@@ -224,6 +252,8 @@ class _WorkspaceState extends State<Workspace> {
       Text('${b['name']}',style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.bold)),Text('${b['area']}'),const SizedBox(height:12),
       Text('Orders: ${b['order_count']} · Delivered subtotal: ${money(b['delivered_subtotal'] as num)}'),
       Text(b['enabled']==1?'Ordering configured':'Not enabled for launch'),
+      OutlinedButton(onPressed:busy?null:()=>run(()=>inventoryHealth('/api/v31/merchant/branches/${enc(b['id'])}/inventory-health')),child:const Text('Inventory health')),
+      OutlinedButton(onPressed:busy?null:()=>run(()=>barcodeLookup('/api/v31/merchant/branches/${enc(b['id'])}/barcode')),child:const Text('Barcode lookup')),
       const Divider(),const Text('Branch operators',style:TextStyle(fontWeight:FontWeight.bold)),
       ...rows(b['staff']).map((m)=>ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.badge_outlined),title:Text('${m['name']}'),subtitle:Text('${m['email']} · ${m['active']==1?'Active':'Revoked'}'),trailing:m['active']==1?IconButton(tooltip:'Revoke operator',onPressed:busy?null:()=>run(()=>revoke(b,m)),icon:const Icon(Icons.person_remove_outlined)):null)),
       Wrap(spacing:10,children:[FilledButton.tonalIcon(onPressed:busy||b['active']!=1||b['verified']!=1?null:()=>run(()=>addStaff(b)),icon:const Icon(Icons.person_add_alt),label:const Text('Add operator')),OutlinedButton(onPressed:busy?null:()=>run(()=>branchOrders(b)),child:const Text('View orders')),OutlinedButton(onPressed:busy||b['revision']==null?null:()=>run(()=>upload(b)),child:const Text('Upload Excel'))])

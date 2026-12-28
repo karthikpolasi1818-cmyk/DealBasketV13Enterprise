@@ -3,6 +3,7 @@ import 'settlement_screen.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'session_vault.dart';
+import 'gps_policy.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'dart:io';
@@ -89,6 +90,27 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
   bool busy=false,register=false,onlyOffers=false,located=false; int tab=0,cat=0,offset=0; String selectedStore='',address='',message='';
   double lat=0,lon=0,radius=15; String? idem; J? pendingCheckout; 
   Timer? activityTimer;
+  StreamSubscription<Position>? gpsStream;
+  final gpsPolicy=GpsPolicy();
+  int gpsGeneration=0;
+  void stopGps(){
+    gpsGeneration++;autoGps=false;activityTimer?.cancel();gpsStream?.cancel();gpsStream=null;
+    gpsPolicy.reset();
+  }
+  Future<void> reportStreamPosition(Position p,int generation) async {
+    if(!mounted||!autoGps||generation!=gpsGeneration||user.isEmpty||ticking)return;
+    if(!gpsPolicy.take())return;
+    ticking=true;
+    try {
+      final response=obj(await api.call('/api/v17/gps/heartbeat',method:'POST',data:{'lat':p.latitude,'lon':p.longitude}));
+      if(!mounted||generation!=gpsGeneration)return;
+      if(response['available']!=true&&(response['updated_orders'] as num? ?? 0)==0){
+        setState(stopGps);toast('Location sharing stopped: no online or active delivery.');
+      }
+    }catch(_){if(mounted&&generation==gpsGeneration){setState(stopGps);toast('Location sharing paused. Check connection and permissions.');}}
+    finally{ticking=false;}
+  }
+
   bool autoGps=false, ticking=false;
   String? pushToken;
   StreamSubscription<String>? pushRefresh;
@@ -125,6 +147,8 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
   }
 
   @override void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.detached){stopGps();return;}
+    if(Platform.isAndroid)return; // Explicit Android foreground service owns the active stream.
     if(state==AppLifecycleState.resumed && autoGps){startActivity();}
     else if(state!=AppLifecycleState.resumed){activityTimer?.cancel();}
   }
@@ -145,11 +169,21 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
     finally{ticking=false;}
   }
   Future<void> toggleGps() async {
-    if(autoGps){activityTimer?.cancel();setState(()=>autoGps=false);return;}
-    if(!await confirm('Foreground GPS','Share current location every 25 seconds while this app is visible. Stop whenever you wish. Background tracking is not enabled.'))return;
-    await position();
-    if(!mounted)return;
-    setState(()=>autoGps=true);startActivity();
+    if(autoGps){setState(stopGps);return;}
+    if(!await confirm('Share delivery location',Platform.isAndroid?'While online or delivering, share GPS with DealBasket about every 25 seconds. Android may continue while the app is minimized with a visible service notification. Stop sharing or go offline at any time. Force-stop ends tracking.':'Share current location only while this app is visible. Stop whenever you wish.'))return;
+    final initial=await position();
+    if(!mounted||user.isEmpty)return;
+    setState(()=>autoGps=true);
+    if(!Platform.isAndroid){startActivity();return;}
+    final generation=++gpsGeneration;
+    gpsStream=Geolocator.getPositionStream(locationSettings:AndroidSettings(
+      accuracy:LocationAccuracy.high,distanceFilter:0,intervalDuration:const Duration(seconds:25),
+      foregroundNotificationConfig:const ForegroundNotificationConfig(
+        notificationTitle:'DealBasket delivery location',notificationText:'Location sharing active. Open DealBasket to stop.',setOngoing:true)
+    )).listen((p)=>reportStreamPosition(p,generation),onError:(Object error){
+      if(mounted&&generation==gpsGeneration){setState(stopGps);toast('GPS service stopped. Re-enable when ready.');}
+    },onDone:(){if(mounted&&generation==gpsGeneration)setState(stopGps);});
+    await reportStreamPosition(initial,generation);
   }
   Future<void> enablePush() async {
     final st=obj(await api.call('/api/v17/status'));
@@ -244,7 +278,7 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
     if(!await confirm('Record only','Confirm this cash reconciliation or external payment really occurred. DealBasket will not transfer money.'))return;
     await showJson('Accounting record',await api.call(kind=='rider'?'/api/v15/admin/rider-earnings/${enc(oid)}':'/api/launch/admin/merchant-ledger/${enc(oid)}/$kind',method:kind=='rider'?'POST':'PUT',data:kind=='rider'?{'amount_paise':amt,'external_reference':ref,'confirmed_external_payment':true}:{'amount':amt,'reference':ref,'confirmed':true}));
   }
-  @override void dispose(){activityTimer?.cancel();pushRefresh?.cancel();foregroundPush?.cancel();WidgetsBinding.instance.removeObserver(this);for(final c in [email,password,name,search]){c.dispose();}api.client.close(force:true);super.dispose();}
+  @override void dispose(){stopGps();pushRefresh?.cancel();foregroundPush?.cancel();WidgetsBinding.instance.removeObserver(this);for(final c in [email,password,name,search]){c.dispose();}api.client.close(force:true);super.dispose();}
   void toast(String v){if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(v)));}
   Future<void> ping() async {try{health=obj(await api.call('/api/health'));if(mounted)setState((){});}catch(e){if(mounted)setState(()=>message='Unable to connect to DealBasket. Check your internet connection and try again.');}}
   Future<void> run(Future<void> Function() f) async {if(busy)return;setState(()=>busy=true);try{await f();}catch(e){toast(e.toString().replaceFirst('Exception: ',''));}finally{if(mounted)setState(()=>busy=false);}}
@@ -252,7 +286,7 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
   Future<void> signIn() async {final data=obj(await api.call('/api/auth/${register?'register':'login'}',method:'POST',data:{'email':email.text.trim(),'password':password.text,if(register)'name':name.text.trim()}));
     final u=obj(data['user']);if(u['role']!=role){api.token='';throw Exception('This application requires a ${names[role]} account.');}
     api.sessionGeneration++;api.token=s(data['access_token']);api.refresh=s(data['refresh_token']);await rememberCurrentSession();TextInput.finishAutofillContext(shouldSave:true);password.clear();setState(()=>user=u);await refreshAll();}
-  Future<void> signOut() async {api.sessionGeneration++;api.rememberSession=false;remember=false;try{await api.vault.clear();}catch(_){toast('Saved session removal failed; server logout will still be attempted.');}autoGps=false;activityTimer?.cancel();try{await disablePush();}catch(_){try{if(Firebase.apps.isNotEmpty)await FirebaseMessaging.instance.deleteToken();}catch(_){}toast('Could not confirm push removal; generic notifications may persist until expiry.');pushToken=null;}try{await api.call('/api/auth/logout',method:'POST',data:{'refresh_token':api.refresh});}catch(_){} api.token='';api.refresh='';setState((){user={};tab=0;cart=[];orders=[];products=[];stores=[];inventory=[];dashboard={};applications=[];offers=[];earnings=[];notes=[];pendingCheckout=null;idem=null;located=false;address='';search.clear();});}
+  Future<void> signOut() async {stopGps();api.sessionGeneration++;api.rememberSession=false;remember=false;try{await api.vault.clear();}catch(_){toast('Saved session removal failed; server logout will still be attempted.');}stopGps();try{await disablePush();}catch(_){try{if(Firebase.apps.isNotEmpty)await FirebaseMessaging.instance.deleteToken();}catch(_){}toast('Could not confirm push removal; generic notifications may persist until expiry.');pushToken=null;}try{await api.call('/api/auth/logout',method:'POST',data:{'refresh_token':api.refresh});}catch(_){} api.token='';api.refresh='';setState((){user={};tab=0;cart=[];orders=[];products=[];stores=[];inventory=[];dashboard={};applications=[];offers=[];earnings=[];notes=[];pendingCheckout=null;idem=null;located=false;address='';search.clear();});}
   Future<Position> position() async {if(!await Geolocator.isLocationServiceEnabled())throw Exception('Enable device location.');var permission=await Geolocator.checkPermission();if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever)throw Exception('Grant location permission in Android settings.');return Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,timeLimit:Duration(seconds:20)));}
   Future<void> chooseLocation() async {final a=TextEditingController(text:address), x=TextEditingController(text:located?'$lat':''), y=TextEditingController(text:located?'$lon':'');
     final result=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,ss)=>AlertDialog(title:const Text('Delivery location'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:a,decoration:const InputDecoration(labelText:'Full delivery address')),const SizedBox(height:8),TextField(controller:x,keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:const InputDecoration(labelText:'Latitude')),TextField(controller:y,keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:const InputDecoration(labelText:'Longitude')),TextButton.icon(onPressed:()async{try{final p=await position();x.text='${p.latitude}';y.text='${p.longitude}';}catch(e){toast('$e');}},icon:const Icon(Icons.my_location),label:const Text('Use GPS')),TextButton(onPressed:()async{try{final r=obj(await api.call('/api/location/resolve',method:'POST',data:{'address':a.text}));final results=rows(r['results']);if(results.isEmpty)throw Exception('Address not found');x.text=s(results.first['lat']);y.text=s(results.first['lon']);if(x.text.isEmpty||y.text.isEmpty)throw Exception('Coordinates not returned');}catch(e){toast('$e');}},child:const Text('Find address using Maps'))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm'))])));
@@ -340,8 +374,8 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
       await api.call('/api/launch/vendor/$sid/sync',method:'POST',data:{'expected_revision':state['revision'],'observed_at':DateTime.now().millisecondsSinceEpoch~/1000,'csv':csv,'confirmed_unreserved':true});}
     else{final csv=await prompt('Paste authorized catalog CSV',multi:true);if(csv==null)return;await api.call('/api/platform/vendor/stores/$sid/catalog',method:'POST',data:{'csv':csv,'snapshot':false});}await refreshAll();toast('Inventory synchronized');}
   Widget vendorPage()=>ListView(padding:const EdgeInsets.all(14),children:[heading('Merchant workspace'),...rows(dashboard['stores']??[]).map((st)=>panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(s(st['name']),style:const TextStyle(fontSize:19,fontWeight:FontWeight.bold)),Text(s(st['area'])),action('Synchronize inventory',()=>syncStock(st),icon:Icons.inventory),if(health['launch_mode']==true)action('Review merchant agreement',()async{final overview=obj(await api.call('/api/launch/merchant'));final terms=rows(overview['stores']).firstWhere((x)=>x['id']==st['id']);if(terms['agreement_ref']==null){toast('Admin has not recorded terms yet');return;}if(await confirm('Signed agreement','Reference: ${terms['agreement_ref']}\nCommission: ${(terms['commission_bps'] as num)/100}%\nConfirm you have reviewed and signed this agreement.')){await api.call('/api/launch/vendor/merchant-terms/${enc(st['id'])}/accept',method:'POST',data:{'proposal_version':terms['proposal_version'],'confirmed':true});toast('Agreement accepted');}})]))),heading('Inventory'),if(inventory.isEmpty)empty('No inventory yet'),...inventory.map((p)=>panel(ListTile(contentPadding:EdgeInsets.zero,title:Text(s(p['name'])),subtitle:Text('${p['pack']} • stock ${p['stock']}'),trailing:Text(money(p['price'])))))]);
-  Future<void> availability(bool on) async {if(!on){autoGps=false;activityTimer?.cancel();}final p=await position();await api.call('/api/platform/rider/state',method:'PUT',data:{'available':on,'lat':p.latitude,'lon':p.longitude});await refreshAll();toast(on?'Available for orders':'Offline');}
-  Widget riderPage()=>ListView(padding:const EdgeInsets.all(14),children:[heading('Delivery workspace'),action('Test settlements',() async {await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SettlementScreen(isAdmin:false,request:(path,{method='GET',body})=>api.call(path,method:method,data:body))));},icon:Icons.account_balance_wallet),panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Availability: ${obj(dashboard['state']??{})['available']==1?'Online':'Offline'}'),action('Go online / refresh GPS',()=>availability(true),icon:Icons.my_location),action('Go offline',()=>availability(false)),action(autoGps?'Stop automatic GPS':'Enable foreground GPS',toggleGps,icon:Icons.location_on),const Text('Foreground only; keeping this app visible is required.')])),heading('Assigned delivery offers'),...offers.map((o)=>panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${o['store_name']} • ${o['response']}'),Text(s(o['id'])),if(o['response']=='PENDING')Wrap(children:[action('Accept',()async{await api.call('/api/v15/rider/offers/${enc(o['id'])}',method:'POST',data:{'accept':true});await refreshAll();}),TextButton(onPressed:busy?null:()=>run(()async{if(await confirm('Reject assignment','Release this order for another rider?')){await api.call('/api/v15/rider/offers/${enc(o['id'])}',method:'POST',data:{'accept':false});await refreshAll();}}),child:const Text('Reject'))])]))),if(offers.isEmpty)empty('No assigned offers'),if(health['launch_mode']!=true)...rows(dashboard['jobs']??[]).map((j)=>panel(Column(children:[Text(s(j['store_name'])),action('Claim job',()async{await api.call('/api/platform/rider/jobs/${enc(j['id'])}/claim',method:'POST');await refreshAll();})]))),heading('Recorded earnings'),Text(money(earnings.fold<num>(0,(a,e)=>a+(num.tryParse(s(e['amount_paise']))??0))))]);
+  Future<void> availability(bool on) async {if(!on){setState(stopGps);}final p=await position();await api.call('/api/platform/rider/state',method:'PUT',data:{'available':on,'lat':p.latitude,'lon':p.longitude});await refreshAll();toast(on?'Available for orders':'Offline');}
+  Widget riderPage()=>ListView(padding:const EdgeInsets.all(14),children:[heading('Delivery workspace'),action('Test settlements',() async {await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SettlementScreen(isAdmin:false,request:(path,{method='GET',body})=>api.call(path,method:method,data:body))));},icon:Icons.account_balance_wallet),panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Availability: ${obj(dashboard['state']??{})['available']==1?'Online':'Offline'}'),action('Go online / refresh GPS',()=>availability(true),icon:Icons.my_location),action('Go offline',()=>availability(false)),action(autoGps?'Stop location sharing':'Enable location sharing',toggleGps,icon:Icons.location_on),Text(Platform.isAndroid?'Android location service may continue while minimized; stop explicitly when finished.':'Keep this app visible for location updates.')])),heading('Assigned delivery offers'),...offers.map((o)=>panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${o['store_name']} • ${o['response']}'),Text(s(o['id'])),if(o['response']=='PENDING')Wrap(children:[action('Accept',()async{await api.call('/api/v15/rider/offers/${enc(o['id'])}',method:'POST',data:{'accept':true});await refreshAll();}),TextButton(onPressed:busy?null:()=>run(()async{if(await confirm('Reject assignment','Release this order for another rider?')){await api.call('/api/v15/rider/offers/${enc(o['id'])}',method:'POST',data:{'accept':false});await refreshAll();}}),child:const Text('Reject'))])]))),if(offers.isEmpty)empty('No assigned offers'),if(health['launch_mode']!=true)...rows(dashboard['jobs']??[]).map((j)=>panel(Column(children:[Text(s(j['store_name'])),action('Claim job',()async{await api.call('/api/platform/rider/jobs/${enc(j['id'])}/claim',method:'POST');await refreshAll();})]))),heading('Recorded earnings'),Text(money(earnings.fold<num>(0,(a,e)=>a+(num.tryParse(s(e['amount_paise']))??0))))]);
   Future<void> configureLaunch() async {
     final data=obj(await api.call('/api/launch/admin'));final zone=obj(data['zone']??{});
     final choice=await prompt('Launch action: ZONE, STORE, TERMS or PAUSE',initial:'ZONE');if(choice==null)return;

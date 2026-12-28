@@ -149,6 +149,30 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
     setState((){savedOnly=true;tab=0;cat=0;selectedStore='';onlyOffers=false;search.clear();});
     if(located)await loadShop();
   }
+
+  Future<void> cloudShopping() async {
+    try{await api.call('/api/v31/release');}on ApiError catch(e){if(e.status==404)throw Exception('Cloud saved shopping requires the V31 backend deployment.');rethrow;}
+    final snapshot=obj(await api.call('/api/v31/customer/shopping'));
+    if(!mounted)return;
+    final mode=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Cloud saved shopping'),
+      content:Text('Cloud revision ${snapshot['revision']}. This separate backup contains addresses and listing IDs, not prices or stock. Choose an action.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),
+        TextButton(onPressed:()=>Navigator.pop(ctx,'restore'),child:const Text('Restore')),
+        TextButton(onPressed:()=>Navigator.pop(ctx,'clear'),child:const Text('Clear cloud')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,'backup'),child:const Text('Back up'))]));
+    if(mode==null||!mounted)return;
+    if(mode=='restore'){
+      if(!await confirm('Restore cloud saved data?','Replace only the saved addresses and favourites on this device. Cart, orders and current delivery location remain unchanged.'))return;
+      final restored=ShoppingPreferences.decode(jsonEncode(snapshot));
+      if(!mounted)return;
+      setState(()=>preferences=restored);await persistPreferences();toast('Cloud saved data restored. Refresh shop for current prices and availability.');return;
+    }
+    if(!await confirm(mode=='clear'?'Clear cloud snapshot?':'Replace cloud snapshot?',mode=='clear'?'Remove saved addresses and favourites from this account cloud backup. Local saved data and orders stay unchanged.':'Upload your saved addresses and favourite listing IDs to your account. This replaces its previous cloud snapshot.'))return;
+    final payload=mode=='clear'?{'addresses':[], 'favourites':[]}:obj(jsonDecode(preferences.encode()));
+    await api.call('/api/v31/customer/shopping',method:'PUT',data:{...payload,'revision':snapshot['revision']});
+    toast(mode=='clear'?'Cloud saved data cleared':'Cloud saved data backed up');
+  }
   Future<void> clearShoppingPreferences() async {
     if(!await confirm('Clear saved items?','Remove addresses and favourites saved on this device. Orders and the cart are not affected.'))return;
     await preferencesVault?.clear();
@@ -579,6 +603,7 @@ class _DealAppState extends State<DealApp> with WidgetsBindingObserver {
           for(final entry in preferences.addresses)ListTile(contentPadding:EdgeInsets.zero,title:Text(entry.label),subtitle:Text(entry.address),onTap:busy?null:()=>run(()=>selectSavedAddress(entry)),trailing:IconButton(tooltip:'Remove saved address',onPressed:busy?null:()=>run(()=>removeSavedAddress(entry)),icon:const Icon(Icons.delete_outline))),
           if(preferencesVault==null)const Text('Saved addresses and favourites are session-only unless you opt into private-device sign-in.'),
           ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.favorite_border),title:const Text('Saved items'),subtitle:Text('${preferences.favourites.length} items'),onTap:busy?null:()=>run(openSavedItems)),
+          ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.cloud_outlined),title:const Text('Cloud saved shopping'),subtitle:const Text('Back up or restore saved items and addresses'),onTap:busy?null:()=>run(cloudShopping)),
           if(preferences.addresses.isNotEmpty||preferences.favourites.isNotEmpty)TextButton(onPressed:busy?null:()=>run(clearShoppingPreferences),child:const Text('Clear saved addresses and favourites')),
         ])),
       ],

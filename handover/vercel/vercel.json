@@ -1,0 +1,21 @@
+{
+    "framework":  null,
+    "outputDirectory":  "public",
+    "rewrites":  [
+                     {
+                         "destination":  "https://dealbasket-v26-api.onrender.com/:path*",
+                         "source":  "/:path*"
+                     }
+                 ],
+    "headers":  [
+                    {
+                        "headers":  [
+                                        {
+                                            "key":  "Cache-Control",
+                                            "value":  "no-store"
+                                        }
+                                    ],
+                        "source":  "/api/:path*"
+                    }
+                ]
+}

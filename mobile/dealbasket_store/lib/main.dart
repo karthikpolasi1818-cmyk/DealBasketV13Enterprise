@@ -205,6 +205,34 @@ class _WorkspaceState extends State<Workspace> {
   }
   Widget heading(String title,String detail)=>Padding(padding:const EdgeInsets.only(bottom:16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.bold)),const SizedBox(height:6),Text(detail)]));
   Widget card(Widget child)=>Card(elevation:0,margin:const EdgeInsets.only(bottom:12),child:Padding(padding:const EdgeInsets.all(16),child:child));
+
+  Future<void> barcodeLookup(String path) async {
+    try{await api.call('/api/v31/release');}on ApiError catch(e){if(e.status==404)throw Exception('Barcode lookup requires the V31 backend deployment.');rethrow;}
+    if(!mounted)return;
+    final controller=TextEditingController();
+    String? code;
+    try{
+      code=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Verified barcode'),content:TextField(controller:controller,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'GTIN / barcode'),onSubmitted:(v)=>Navigator.pop(ctx,v.trim())),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,controller.text.trim()),child:const Text('Look up'))]));
+    }finally{controller.dispose();}
+    if(code==null||code.isEmpty||!mounted)return;
+    final found=rows(await api.call('$path?gtin=${Uri.encodeQueryComponent(code)}'));
+    if(!mounted)return;
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Branch barcode result'),content:SizedBox(width:360,child:found.isEmpty?const Text('No verified matching listing in this branch. Ask the admin to verify catalogue identity.'):ListView(shrinkWrap:true,children:found.map((p)=>ListTile(title:Text('${p['name']} · ${p['pack']}'),subtitle:Text('Stock: ${p['stock']} · ${p['visible']==1?'Visible':'Hidden'}'))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));
+  }
+  Future<void> inventoryHealth(String path) async {
+    try{await api.call('/api/v31/release');}on ApiError catch(e){if(e.status==404)throw Exception('Inventory health requires the V31 backend deployment.');rethrow;}
+    final status=obj(await api.call(path));
+    if(!mounted)return;
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Branch inventory health'),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text("Listings: ${status['listings']}"),Text("Out of stock: ${status['out_of_stock']}"),
+        Text("Low stock (1–5): ${status['low_stock']}"),Text("Hidden: ${status['hidden']}"),
+        Text(status['snapshot_stale']==true?'Stock snapshot stale or missing — reconcile before accepting orders.':'Stock snapshot within freshness window.'),
+        Text("Revision: ${status['revision']??'Not configured'}"),
+        Text(status['pos_registered']==true?'POS credential registered':'POS credential not registered'),
+        const Text('Counts describe recorded inventory, not physical stock.')])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));
+  }
   Widget merchantView()=>ListView(padding:const EdgeInsets.all(20),children:[
     heading('Your branches','Manage people and performance across your business.'),
     card(Row(children:[const Icon(Icons.store_mall_directory_outlined,size:36),const SizedBox(width:16),Expanded(child:Text('${branches.length} branches · ${branches.fold<int>(0,(n,b)=>n+(b['order_count'] as num).toInt())} orders',style:const TextStyle(fontWeight:FontWeight.w700,fontSize:19)))])),
@@ -220,6 +248,8 @@ class _WorkspaceState extends State<Workspace> {
   ]);
   Widget inventoryView()=>ListView(padding:const EdgeInsets.all(20),children:[
     heading('Inventory','${user?['store_name']} · revision ${inventory['revision']??'—'}'),
+    OutlinedButton(onPressed:busy?null:()=>run(()=>inventoryHealth('/api/v31/store/$sid/inventory-health')),child:const Text('Inventory health')),
+    OutlinedButton(onPressed:busy?null:()=>run(()=>barcodeLookup('/api/v31/store/$sid/barcode')),child:const Text('Barcode lookup')),
     card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Excel inventory',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const SizedBox(height:8),const Text('Reconcile allocated stock, preview the workbook and publish a complete snapshot for this branch.'),const SizedBox(height:12),Wrap(spacing:10,children:[FilledButton.icon(onPressed:busy?null:()=>run(upload),icon:const Icon(Icons.upload_file),label:const Text('Upload Excel')),OutlinedButton(onPressed:busy?null:()=>run(()async{if(!await launchUrl(Uri.parse('$base/api/launch/inventory-template.xlsx'),mode:LaunchMode.externalApplication))throw Exception('Unable to open template.');}),child:const Text('Template'))])])),
     ...rows(inventory['products']??[]).map((p)=>card(ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.inventory_2_outlined),title:Text('${p['name']}'),subtitle:Text('${p['sku']} · ${p['pack']} · ${p['visible']==1?'Visible':'Hidden'}'),trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[Text(money(p['price'] as num)),Text('${p['stock']} units')]))))
   ]);

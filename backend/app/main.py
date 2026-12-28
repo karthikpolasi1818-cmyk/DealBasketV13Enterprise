@@ -78,7 +78,7 @@ attempts=defaultdict(deque)
 def health():
     from .integrations import integration_status
     with db() as c: c.execute("SELECT 1")
-    return {"status":"healthy","mode":STORE_MODE,"database":"PostgreSQL/PostGIS" if POSTGRES else "SQLite","payments":"COD only" if LAUNCH_MODE else "simulated","maps_configured":maps_provider.enabled(),"catalog":"offers" if OFFERS_ONLY else "full","ui_version":"v20-public-candidate","source_release":"26.0.0-dev","launch_mode":LAUNCH_MODE,"redis_configured":bool(os.getenv("DEALBASKET_REDIS_URL")),"payment_sandbox_configured":bool(os.getenv("DEALBASKET_RAZORPAY_TEST_KEY","").startswith("rzp_test_") and os.getenv("DEALBASKET_RAZORPAY_TEST_SECRET") and os.getenv("DEALBASKET_RAZORPAY_TEST_WEBHOOK_SECRET") and os.getenv("DEALBASKET_ENV")!="production"),**integration_status()}
+    return {"status":"healthy","mode":STORE_MODE,"database":"PostgreSQL/PostGIS" if POSTGRES else "SQLite","payments":"COD only" if LAUNCH_MODE else "simulated","maps_configured":maps_provider.enabled(),"catalog":"offers" if OFFERS_ONLY else "full","ui_version":"v20-public-candidate","source_release":"26.0.0-dev","candidate_release":"31.0.0-candidate","launch_mode":LAUNCH_MODE,"redis_configured":bool(os.getenv("DEALBASKET_REDIS_URL")),"payment_sandbox_configured":bool(os.getenv("DEALBASKET_RAZORPAY_TEST_KEY","").startswith("rzp_test_") and os.getenv("DEALBASKET_RAZORPAY_TEST_SECRET") and os.getenv("DEALBASKET_RAZORPAY_TEST_WEBHOOK_SECRET") and os.getenv("DEALBASKET_ENV")!="production"),**integration_status()}
 @app.post("/api/auth/login")
 def login(body:Login,request:Request):
     key=(request.client.host if request.client else "local",body.email.lower())
@@ -767,6 +767,9 @@ def release_status():
 
 from .v26 import install as install_v26
 install_v26(app)
+
+from .v31 import install as install_v31
+install_v31(app)
 
 if web.exists() and os.getenv("DEALBASKET_ENV")!="production" and (os.getenv("DEALBASKET_V21_DEMO")!="1" or os.getenv("DEALBASKET_PARTNER_PORTALS")=="1"): app.mount("/",StaticFiles(directory=web,html=True),name="web")
 
